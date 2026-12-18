@@ -19,6 +19,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Microsoft Edge WebView2 Runtime
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:TEMP "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+          Invoke-WebRequest "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $installer
+          Start-Process -FilePath $installer -ArgumentList "/silent", "/install" -Wait
+          Remove-Item $installer -Force
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
