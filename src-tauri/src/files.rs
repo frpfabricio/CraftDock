@@ -552,7 +552,10 @@ fn extract_zip_to(zip_path: &Path, stage: &Path) -> ApiResult<usize> {
         let mut m = archive
             .by_index(i)
             .map_err(|e| ApiError::new(format!("Invalid ZIP file: {e}")))?;
-        let parts = zip_entry_parts(m.name(), m.unix_mode())?;
+        let name = m
+            .name()
+            .map_err(|e| ApiError::new(format!("Invalid ZIP file: {e}")))?;
+        let parts = zip_entry_parts(name.as_ref(), m.unix_mode())?;
         if parts.is_empty() {
             continue;
         }

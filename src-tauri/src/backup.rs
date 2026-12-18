@@ -317,7 +317,10 @@ impl Core {
             let mut m = archive
                 .by_index(i)
                 .map_err(|e| ApiError::new(format!("This backup is corrupted: {e}")))?;
-            if m.name() == "meta.json" {
+            let name = m
+                .name()
+                .map_err(|e| ApiError::new(format!("This backup is corrupted: {e}")))?;
+            if name.as_ref() == "meta.json" {
                 has_meta = true;
             }
             let expected = m.size();
@@ -340,7 +343,7 @@ impl Core {
             if read_total != expected {
                 return Err(ApiError::new(format!(
                     "This backup is corrupted (entry \"{}\" is incomplete).",
-                    m.name()
+                    name
                 )));
             }
             entries += 1;
@@ -530,9 +533,10 @@ fn extract_backup(z: &Path, stage: &Path, base: &Path) -> ApiResult<()> {
     let mut names: HashSet<String> = HashSet::new();
     for i in 0..archive.len() {
         let m = archive.by_index(i).map_err(zip_error)?;
-        validate_zip_member(m.name(), m.unix_mode(), base)?;
-        names.insert(m.name().to_string());
-        if m.name() == "meta.json" {
+        let name = m.name().map_err(zip_error)?;
+        validate_zip_member(name.as_ref(), m.unix_mode(), base)?;
+        names.insert(name.to_string());
+        if name.as_ref() == "meta.json" {
             has_meta = true;
         }
         total_size = total_size
@@ -554,8 +558,9 @@ fn extract_backup(z: &Path, stage: &Path, base: &Path) -> ApiResult<()> {
     let mut written: u64 = 0;
     for i in 0..archive.len() {
         let mut m = archive.by_index(i).map_err(zip_error)?;
-        validate_zip_member(m.name(), m.unix_mode(), &stage_base)?;
-        let raw = m.name().replace('\\', "/");
+        let name = m.name().map_err(zip_error)?;
+        validate_zip_member(name.as_ref(), m.unix_mode(), &stage_base)?;
+        let raw = name.replace('\\', "/");
         let parts: Vec<&str> = raw.split('/').filter(|p| !p.is_empty()).collect();
         if parts.is_empty() {
             continue;

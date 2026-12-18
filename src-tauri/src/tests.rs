@@ -4138,7 +4138,7 @@ fn import_folder_export_and_zip_import() {
     let bytes = fs::read(&zip_path).unwrap();
     let mut za = ZipArchive::new(Cursor::new(bytes.clone())).unwrap();
     let names: Vec<String> = (0..za.len())
-        .map(|i| za.by_index(i).unwrap().name().to_string())
+        .map(|i| za.by_index(i).unwrap().name().unwrap().to_string())
         .collect();
     assert!(names.iter().any(|n| n == "meta.json"), "{names:?}");
     assert!(names.iter().any(|n| n == "world/level.dat"), "{names:?}");
