@@ -84,6 +84,25 @@ jobs:
         run: npm run test:e2e
         env:
           CRAFTDOCK_E2E_EXE: src-tauri/target/release/CraftDock.exe
+          CRAFTDOCK_E2E_KEEP: "1"
+
+      - name: Show E2E diagnostics
+        if: failure()
+        shell: pwsh
+        run: |
+          $roots = Get-ChildItem $env:TEMP -Directory -Filter "craftdock-e2e-*" -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending
+          foreach ($root in $roots) {
+            $log = Join-Path $root.FullName "home\logs\craftdock.log"
+            if (Test-Path $log) {
+              Write-Host "=== $log ==="
+              Get-Content $log -Tail 100
+            }
+          }
+          Get-CimInstance Win32_Process |
+            Where-Object { $_.Name -match "^(CraftDock|msedgewebview2)\.exe$" } |
+            Select-Object Name, ProcessId, CommandLine |
+            Format-Table -Wrap
 
       - uses: actions/upload-artifact@v4
         with:
