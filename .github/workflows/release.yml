@@ -86,6 +86,30 @@ jobs:
           if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw "Missing repository secret TAURI_SIGNING_PRIVATE_KEY" }
           npm run tauri build -- --config src-tauri/tauri.release.conf.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $targetDir = "src-tauri/target/release"
+          $loader = Join-Path $targetDir "WebView2Loader.dll"
+          if (-not (Test-Path $loader)) {
+            $loaderCandidates = @(
+              "$env:SystemRoot\System32\WebView2Loader.dll",
+              "$env:ProgramFiles\Microsoft\EdgeWebView\Application*\WebView2Loader.dll"
+            )
+            $found = $loaderCandidates | ForEach-Object { Get-Item $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
+            if ($found) {
+              Copy-Item $found.FullName $loader
+            } else {
+              $index = Invoke-RestMethod "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/index.json"
+              $version = $index.versions[-1]
+              $packageDir = Join-Path $env:TEMP "Microsoft.Web.WebView2.$version"
+              $packageZip = "$packageDir.zip"
+              Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$version/microsoft.web.webview2.$version.nupkg" -OutFile $packageZip
+              Expand-Archive $packageZip $packageDir -Force
+              $found = Get-ChildItem $packageDir -Recurse -Filter "WebView2Loader.dll" |
+                Where-Object { $_.FullName -match "(x64|runtimes)" } |
+                Select-Object -First 1
+              if (-not $found) { throw "Could not locate WebView2Loader.dll in the official WebView2 package." }
+              Copy-Item $found.FullName $loader
+            }
+          }
           $nsis = "src-tauri/target/release/bundle/nsis"
           foreach ($f in @("$nsis/$env:INSTALLER", "$nsis/$env:INSTALLER.sig", "src-tauri/target/release/CraftDock.exe", "src-tauri/target/release/WebView2Loader.dll")) {
             if (-not (Test-Path $f)) { throw "Expected build artifact not found: $f" }
