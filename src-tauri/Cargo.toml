@@ -29,7 +29,7 @@ serde_json = "1"
 parking_lot = "0.12"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "native-tls"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 flate2 = "1"
 sha2 = "0.10"
 md-5 = "0.10"
