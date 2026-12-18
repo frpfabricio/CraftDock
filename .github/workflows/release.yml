@@ -115,11 +115,35 @@ jobs:
             if (-not (Test-Path $f)) { throw "Expected build artifact not found: $f" }
           }
 
+      - name: Build isolated E2E variant and preserve signed artifacts
+        shell: pwsh
+        run: |
+          $nsis = "src-tauri/target/release/bundle/nsis"
+          $signedDir = Join-Path $env:TEMP "craftdock-signed-release"
+          New-Item -ItemType Directory -Force $signedDir | Out-Null
+          Copy-Item "$nsis/$env:INSTALLER" $signedDir/ -Force
+          Copy-Item "$nsis/$env:INSTALLER.sig" $signedDir/ -Force
+          Copy-Item src-tauri/target/release/CraftDock.exe $signedDir/ -Force
+          Copy-Item src-tauri/target/release/WebView2Loader.dll $signedDir/ -Force
+          npm run tauri build -- --config src-tauri/tauri.e2e.conf.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: End-to-end smoke test
         run: npm run test:e2e
         env:
           CRAFTDOCK_E2E_EXE: src-tauri/target/release/CraftDock.exe
           CRAFTDOCK_E2E_KEEP: "1"
+
+      - name: Restore signed release artifacts
+        if: always()
+        shell: pwsh
+        run: |
+          $nsis = "src-tauri/target/release/bundle/nsis"
+          $signedDir = Join-Path $env:TEMP "craftdock-signed-release"
+          Copy-Item "$signedDir/$env:INSTALLER" "$nsis/" -Force
+          Copy-Item "$signedDir/$env:INSTALLER.sig" "$nsis/" -Force
+          Copy-Item "$signedDir/CraftDock.exe" src-tauri/target/release/ -Force
+          Copy-Item "$signedDir/WebView2Loader.dll" src-tauri/target/release/ -Force
 
       - name: Show E2E diagnostics
         if: failure()
