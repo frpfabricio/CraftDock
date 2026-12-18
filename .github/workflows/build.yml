@@ -76,7 +76,7 @@ jobs:
         run: cargo test --release
 
       - name: Build installer
-        run: npm run tauri build
+        run: npm run tauri build -- --config src-tauri/tauri.e2e.conf.json
 
       # Drives the built app through the WebView2 DevTools protocol against a throwaway
       # CRAFTDOCK_HOME (API, import/export, settings, updates/legal page, UI smoke test).

@@ -180,7 +180,7 @@ async function main() {
     );
   }
 
-  const port = await freePort();
+  const port = Number(process.env.CRAFTDOCK_E2E_CDP_PORT || "9222");
   step(`launching CraftDock.exe (CDP port ${port}, home ${home})`);
   child = spawn(exe, [], {
     env: {

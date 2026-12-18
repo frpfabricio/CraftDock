@@ -1,0 +1,10 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "additionalBrowserArgs": "--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1 --no-sandbox --disable-gpu"
+      }
+    ]
+  }
+}
