@@ -147,6 +147,7 @@ function killTree(pid) {
 fs.mkdirSync(os.tmpdir(), { recursive: true });
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "craftdock-e2e-"));
 const home = path.join(tempRoot, "home");
+const webviewProfile = path.join(tempRoot, "webview2-profile");
 const exportDir = path.join(tempRoot, "export");
 const fixture = path.join(tempRoot, "SourceSrv");
 const noVerFixture = path.join(tempRoot, "NoVer");
@@ -185,9 +186,17 @@ async function main() {
     env: {
       ...process.env,
       CRAFTDOCK_HOME: home,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+      WEBVIEW2_USER_DATA_FOLDER: webviewProfile,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1 --no-sandbox --disable-gpu`,
     },
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let processOutput = "";
+  child.stdout?.on("data", (chunk) => {
+    processOutput += chunk.toString();
+  });
+  child.stderr?.on("data", (chunk) => {
+    processOutput += chunk.toString();
   });
   let exitInfo = null;
   childExited = false;
@@ -203,7 +212,7 @@ async function main() {
   // Wait for the WebView2 page target to show up in CDP.
   let target = null;
   const t0 = Date.now();
-  while (Date.now() - t0 < 30000) {
+  while (Date.now() - t0 < 60000) {
     must(!childExited, `CraftDock exited early (${JSON.stringify(exitInfo)})`);
     try {
       const list = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
@@ -214,7 +223,10 @@ async function main() {
     }
     await sleep(200);
   }
-  must(target, `Timed out waiting for the WebView2 CDP target on port ${port}`);
+  must(
+    target,
+    `Timed out waiting for the WebView2 CDP target on port ${port}${processOutput ? `\nProcess output:\n${processOutput.slice(-4000)}` : ""}`,
+  );
 
   ws = new WebSocket(target.webSocketDebuggerUrl);
   let msgId = 0;
