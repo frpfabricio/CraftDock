@@ -613,7 +613,7 @@ pub fn import_zip(
                 .name()
                 .map_err(|e| ApiError::new(format!("Invalid or corrupted ZIP file: {e}")))?
                 .into_owned();
-            validate_zip_member(name.as_ref(), m.unix_mode(), Path::new(""))?;
+            validate_zip_member(name.as_str(), m.unix_mode(), Path::new(""))?;
             let raw = name.replace('\\', "/");
             let parts: Vec<String> = raw
                 .split('/')

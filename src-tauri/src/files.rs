@@ -556,7 +556,7 @@ fn extract_zip_to(zip_path: &Path, stage: &Path) -> ApiResult<usize> {
             .name()
             .map_err(|e| ApiError::new(format!("Invalid ZIP file: {e}")))?
             .into_owned();
-        let parts = zip_entry_parts(name.as_ref(), m.unix_mode())?;
+        let parts = zip_entry_parts(name.as_str(), m.unix_mode())?;
         if parts.is_empty() {
             continue;
         }
