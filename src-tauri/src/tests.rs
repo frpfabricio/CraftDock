@@ -471,13 +471,9 @@ fn names_paths_and_case_sensitivity() {
     assert!(!is_allowed_link(
         "https://github.com/frpfabricio/CraftDock/../other"
     ));
-    assert!(!is_allowed_link(
-        "https://github.com/frpfabricio/CraftDock-evil"
-    ));
+    assert!(!is_allowed_link("https://github.com/frpfabricio/CraftDock-evil"));
     assert!(!is_allowed_link("https://github.com/frpfabricio/other"));
-    assert!(!is_allowed_link(
-        "https://github.com/frpfabricio/CraftDock?x=1"
-    ));
+    assert!(!is_allowed_link("https://github.com/frpfabricio/CraftDock?x=1"));
     assert!(!is_allowed_link("http://github.com/frpfabricio/CraftDock"));
     let e = bad(
         core,
@@ -3601,7 +3597,7 @@ fn console_log_save_and_tps_time_regexes() {
         .unwrap();
     assert_eq!(&c[1], "20.0");
     let c = crate::util::TPS_RE
-        .captures("TPS from last 1m, 5m, 15m: Â§a*20.0, Â§a*19.5, Â§e18.0")
+        .captures("TPS from last 1m, 5m, 15m: §a*20.0, §a*19.5, §e18.0")
         .unwrap();
     assert_eq!(&c[2], "19.5");
     assert_eq!(&c[3], "18.0");

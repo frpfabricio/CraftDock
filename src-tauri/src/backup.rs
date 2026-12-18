@@ -320,7 +320,7 @@ impl Core {
             let name = m
                 .name()
                 .map_err(|e| ApiError::new(format!("This backup is corrupted: {e}")))?
-                .into_owned();
+                .to_string();
             if name == "meta.json" {
                 has_meta = true;
             }
@@ -534,8 +534,8 @@ fn extract_backup(z: &Path, stage: &Path, base: &Path) -> ApiResult<()> {
     let mut names: HashSet<String> = HashSet::new();
     for i in 0..archive.len() {
         let m = archive.by_index(i).map_err(zip_error)?;
-        let name = m.name().map_err(zip_error)?.into_owned();
-        validate_zip_member(name.as_str(), m.unix_mode(), base)?;
+        let name = m.name().map_err(zip_error)?;
+        validate_zip_member(&name, m.unix_mode(), base)?;
         names.insert(name.to_string());
         if name == "meta.json" {
             has_meta = true;
@@ -559,8 +559,8 @@ fn extract_backup(z: &Path, stage: &Path, base: &Path) -> ApiResult<()> {
     let mut written: u64 = 0;
     for i in 0..archive.len() {
         let mut m = archive.by_index(i).map_err(zip_error)?;
-        let name = m.name().map_err(zip_error)?.into_owned();
-        validate_zip_member(name.as_str(), m.unix_mode(), &stage_base)?;
+        let name = m.name().map_err(zip_error)?;
+        validate_zip_member(&name, m.unix_mode(), &stage_base)?;
         let raw = name.replace('\\', "/");
         let parts: Vec<&str> = raw.split('/').filter(|p| !p.is_empty()).collect();
         if parts.is_empty() {

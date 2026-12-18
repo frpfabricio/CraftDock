@@ -8,12 +8,12 @@ CraftDock is a **local** Windows application. It does not have user accounts, an
 
 Everything CraftDock knows lives in `%APPDATA%\.craftdock` (or the folder set in the `CRAFTDOCK_HOME` environment variable):
 
-- `Servers\` â€“ your Minecraft server folders, worlds, plugins or mods and each `meta.json`.
-- `Backups\` and `AutoBackups\` â€“ your backup ZIP files.
-- `config.json` â€“ app settings (language, default memory, Java path, JVM flags).
-- `logs\` â€“ the diagnostics log shown in **App settings â†’ Diagnostics**.
-- `java\` â€“ the optional portable Eclipse Temurin JDK 21 you choose to download.
-- `pids\` â€“ process IDs of running servers.
+- `Servers\` – your Minecraft server folders, worlds, plugins or mods and each `meta.json`.
+- `Backups\` and `AutoBackups\` – your backup ZIP files.
+- `config.json` – app settings (language, default memory, Java path, JVM flags).
+- `logs\` – the diagnostics log shown in **App settings → Diagnostics**.
+- `java\` – the optional portable Eclipse Temurin JDK 21 you choose to download.
+- `pids\` – process IDs of running servers.
 
 CraftDock only reads and writes these files on your machine. Diagnostics are only copied to the clipboard when **you** press **Copy diagnostics** and are never uploaded automatically.
 
@@ -27,7 +27,7 @@ CraftDock only connects to the internet when you ask it to download, search or c
 | Install or update plugins | Modrinth (`api.modrinth.com`, `cdn.modrinth.com`), Hangar (`hangar.papermc.io` and its download hosts) | Search, metadata, checksums and JAR downloads for Paper/Purpur |
 | Install or update mods | Modrinth (`api.modrinth.com`, `cdn.modrinth.com`) | Search, metadata, checksums and JAR downloads for Fabric/Forge/NeoForge |
 | Download portable Java 21 | Eclipse Adoptium (`api.adoptium.net` and its release download hosts) | Temurin JDK 21 download and SHA-256 checksum |
-| Check for CraftDock updates (**App settings â†’ Updates**) | GitHub (`github.com`, `objects.githubusercontent.com`) | Checks the public release feed and downloads a newer signed installer when you choose to install it |
+| Check for CraftDock updates (**App settings → Updates**) | GitHub (`github.com`, `objects.githubusercontent.com`) | Checks the public release feed and downloads a newer signed installer when you choose to install it |
 | Open documentation, EULA, license or issue pages | GitHub, `aka.ms` (opens in your default browser) | Opens the page you clicked |
 | Whitelist/operator player lookup (`api.mojang.com`, when a username is added) | Mojang | Resolves a Minecraft username to a UUID |
 | Public IP button in the Share tab (`api.ipify.org`, only when you click it) | ipify | Shows your public IP address and connection address |
@@ -38,7 +38,7 @@ Downloaded files are checked against the checksums published by the service when
 
 - No analytics, usage statistics, telemetry or crash reports.
 - No access to files outside CraftDock's folders and the server folders you choose in CraftDock.
-- No background network traffic: there is no automatic phone-home. Update checks only run when you press the button in **App settings â†’ Updates**.
+- No background network traffic: there is no automatic phone-home. Update checks only run when you press the button in **App settings → Updates**.
 
 ## Your choices
 

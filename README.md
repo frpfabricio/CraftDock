@@ -40,12 +40,12 @@ Requirements: Windows 10 or 11 (64-bit), WebView2 runtime (preinstalled on curre
 - **Console**: live log with level filters and search, command history and Tab autocomplete, copy/save/clear, old log files, send commands.
 - **Share**: local/LAN/public addresses with one-click copy and a public IP lookup.
 - **Settings**: the gear button at the bottom-left corner opens **App settings** (Language, Java and memory defaults, Updates, Diagnostics), while the gear in a server's header opens **Server settings** (General, Version, Java and memory, Network, Automation, Gameplay, Players).
-- **Java and memory**: a Modrinth-style page with a memory slider + numeric box that snaps to multiples of 512 MB and a Valid/Invalid indicator for the Java path with a Detect button. **App settings â†’ Java and memory** defines the global defaults (memory, Java path, JVM flags with Aikar's preset, portable Java 21 download) and can be reset to defaults; each server can override memory, Java path and JVM flags and has a **Reset to app defaults** button.
+- **Java and memory**: a Modrinth-style page with a memory slider + numeric box that snaps to multiples of 512 MB and a Valid/Invalid indicator for the Java path with a Detect button. **App settings → Java and memory** defines the global defaults (memory, Java path, JVM flags with Aikar's preset, portable Java 21 download) and can be reset to defaults; each server can override memory, Java path and JVM flags and has a **Reset to app defaults** button.
 - **Server settings details**: version switching with backup, port (with in-use check and free port suggestion), online mode, gameplay and player options, EULA, and **Automation** (automatic backups, scheduled restarts/stops with in-game warnings, crash detection and optional auto-restart).
-- **Languages**: English and Portuguese (Brazil), switchable in App settings â†’ Language and saved in the global config.
-- **Updates**: **App settings â†’ Updates** checks GitHub Releases for a newer version, shows release notes and download progress, verifies the update signature and installs/restarts. Updates are only checked when you click the button.
+- **Languages**: English and Portuguese (Brazil), switchable in App settings → Language and saved in the global config.
+- **Updates**: **App settings → Updates** checks GitHub Releases for a newer version, shows release notes and download progress, verifies the update signature and installs/restarts. Updates are only checked when you click the button.
 - **First-run onboarding**: when no servers exist, the home screen shows a checklist with Java status/setup, default memory and create/import actions.
-- **Diagnostics**: built-in recent activity/error log viewer (App settings â†’ Diagnostics) with **Copy diagnostics** (app version, Java info, log path and recent lines) and a button to open the logs folder, handy when asking for help. Nothing is uploaded automatically.
+- **Diagnostics**: built-in recent activity/error log viewer (App settings → Diagnostics) with **Copy diagnostics** (app version, Java info, log path and recent lines) and a button to open the logs folder, handy when asking for help. Nothing is uploaded automatically.
 - **Explicit EULA**: creating a server requires ticking the Mojang EULA checkbox yourself; CraftDock never includes Minecraft files and only downloads from official sources.
 - **Monitoring and safety**: live RAM/CPU/TPS stats, orphan Java process detection with force stop, single-instance app, path traversal/SSRF/size guards on downloads, uploads and ZIP extraction.
 
@@ -76,7 +76,7 @@ Set the `CRAFTDOCK_HOME` environment variable to use a different folder (handy f
 
 ### Uninstall and removing your data
 
-Uninstall CraftDock from **Settings â†’ Apps â†’ Installed apps** (or the Start menu shortcut). The uninstaller removes the app but **keeps** `%APPDATA%\.craftdock` so your servers and backups are not lost. To delete everything, close CraftDock and remove that folder manually; backups you exported elsewhere are not touched.
+Uninstall CraftDock from **Settings → Apps → Installed apps** (or the Start menu shortcut). The uninstaller removes the app but **keeps** `%APPDATA%\.craftdock` so your servers and backups are not lost. To delete everything, close CraftDock and remove that folder manually; backups you exported elsewhere are not touched.
 
 ## Privacy and security
 
@@ -126,9 +126,9 @@ Public releases are produced by `.github/workflows/release.yml` on version tags 
 
 ## Continuous integration
 
-- `.github/workflows/build.yml` â€“ pushes to `main`/`master`, pull requests and manual dispatch: `npm ci`, `npm audit --audit-level=high`, `cargo audit`, `cargo fmt --check`, `cargo clippy -- -D warnings`, frontend build, `cargo test --release`, `npm run tauri build` and the end-to-end smoke test.
-- `.github/workflows/release.yml` â€“ tags `v*` or manual dispatch: tests, signed release build with updater artifacts, GitHub Release (installer, `.sig`, portable ZIP, `latest.json`, `SHA256SUMS.txt`, SBOM), build provenance attestations and end-to-end test.
-- `.github/workflows/pages.yml` â€“ deploys the static website in `site/` to GitHub Pages.
+- `.github/workflows/build.yml` – pushes to `main`/`master`, pull requests and manual dispatch: `npm ci`, `npm audit --audit-level=high`, `cargo audit`, `cargo fmt --check`, `cargo clippy -- -D warnings`, frontend build, `cargo test --release`, `npm run tauri build` and the end-to-end smoke test.
+- `.github/workflows/release.yml` – tags `v*` or manual dispatch: tests, signed release build with updater artifacts, GitHub Release (installer, `.sig`, portable ZIP, `latest.json`, `SHA256SUMS.txt`, SBOM), build provenance attestations and end-to-end test.
+- `.github/workflows/pages.yml` – deploys the static website in `site/` to GitHub Pages.
 - Dependabot (`.github/dependabot.yml`) keeps npm, Cargo and GitHub Actions dependencies updated.
 
 ## Legal and trademark notice

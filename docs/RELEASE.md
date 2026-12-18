@@ -15,14 +15,14 @@ This guide describes how to publish a new version. Code signing (Authenticode) i
    - `scripts/latest-json.mjs` and `docs/RELEASE.md` (comments/checklist examples)
    - Re-run `cargo fmt` if needed and the tests (the allowlist tests use `frpfabricio/CraftDock`).
    - If the repository is not named `craftdock`, replace `frpfabricio/CraftDock` consistently in all files above, in the README Pages badge URL (`https://frpfabricio.github.io/CraftDock/`), and in the regex/allowed-URL tests.
-2. Repository secrets (**Settings â†’ Secrets and variables â†’ Actions**):
-   - `TAURI_SIGNING_PRIVATE_KEY` â€“ the **contents** of the private key file (`craftdock.key`), or a path only if the file exists on the runner (not the case on GitHub-hosted runners, so paste the contents).
-   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` â€“ the key password, or an empty value if the key has no password.
+2. Repository secrets (**Settings → Secrets and variables → Actions**):
+   - `TAURI_SIGNING_PRIVATE_KEY` – the **contents** of the private key file (`craftdock.key`), or a path only if the file exists on the runner (not the case on GitHub-hosted runners, so paste the contents).
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` – the key password, or an empty value if the key has no password.
    - Never commit the private key. Back it up somewhere safe; if it is lost, existing installs cannot verify future updates, and a new keypair means users must reinstall once.
 3. Repository settings:
-   - **Pages â†’ Build and deployment â†’ Source: GitHub Actions** (the `pages.yml` workflow deploys `site/`).
-   - **Code security â†’ Dependabot alerts**, **Private vulnerability reporting** and **Dependabot security updates** enabled.
-   - **Actions â†’ General â†’ Workflow permissions**: read/write is enough; workflows request the exact permissions they need.
+   - **Pages → Build and deployment → Source: GitHub Actions** (the `pages.yml` workflow deploys `site/`).
+   - **Code security → Dependabot alerts**, **Private vulnerability reporting** and **Dependabot security updates** enabled.
+   - **Actions → General → Workflow permissions**: read/write is enough; workflows request the exact permissions they need.
 4. The updater public key is already embedded in `tauri.conf.json` (`plugins.updater.pubkey`). Only change it together with a new keypair.
 
 ## 2. Prepare the version
@@ -88,7 +88,7 @@ On a clean Windows 10 and Windows 11 VM (snapshot before each test):
 - [ ] Install, update, rollback and remove a plugin (Modrinth/Hangar) and a mod (Modrinth).
 - [ ] Backup/restore, export/import ZIP, edit a file, delete a server.
 - [ ] Copy diagnostics and paste it: contains version, Java info, log path and recent lines.
-- [ ] App settings â†’ Updates â†’ Check for updates: shows "You are using the latest version." (or the next version).
+- [ ] App settings → Updates → Check for updates: shows "You are using the latest version." (or the next version).
 - [ ] Install the previous version, publish a new release and use **Download and install**: the app downloads, verifies the signature, installs and restarts, keeping `%APPDATA%\.craftdock` data.
 - [ ] Uninstall: app files are removed; decide/document that `%APPDATA%\.craftdock` (servers and backups) is kept, and deleting it removes all data.
 - [ ] Check the legal links (license, privacy, third-party notices, EULA) open in the browser.
@@ -98,7 +98,7 @@ On a clean Windows 10 and Windows 11 VM (snapshot before each test):
 
 ## 5. Portable build
 
-The portable ZIP contains `CraftDock.exe` and `WebView2Loader.dll` side by side. Both files must stay together; the app needs the WebView2 runtime, which is preinstalled on current Windows 10/11. Portable users can use the same **App settings â†’ Updates** page; the updater installs the NSIS update into the per-user install location if the portable copy is not managed by the installer.
+The portable ZIP contains `CraftDock.exe` and `WebView2Loader.dll` side by side. Both files must stay together; the app needs the WebView2 runtime, which is preinstalled on current Windows 10/11. Portable users can use the same **App settings → Updates** page; the updater installs the NSIS update into the per-user install location if the portable copy is not managed by the installer.
 
 ## 6. Winget (after the release is public)
 
@@ -108,7 +108,7 @@ Generate manifests for the released installer (requires the SHA-256 of the publi
 node scripts/winget-manifest.mjs --version 1.0.0 --sha256 <SHA256> --out packaging/winget/generated
 ```
 
-Or let the script hash a local copy: `--file release\CraftDock_1.0.0_x64-setup.exe`. It writes the version, installer and default-locale manifests (identifier `CraftDock.CraftDock`). Validate with `winget validate --manifest packaging\winget\generated` and submit via `winget install wingetcreate` â†’ `wingetcreate submit packaging\winget\generated` (or open a PR against `microsoft/winget-pkgs`). Do not package the portable ZIP for Winget; use the NSIS installer (`InstallerType: nullsoft`, `Scope: user`).
+Or let the script hash a local copy: `--file release\CraftDock_1.0.0_x64-setup.exe`. It writes the version, installer and default-locale manifests (identifier `CraftDock.CraftDock`). Validate with `winget validate --manifest packaging\winget\generated` and submit via `winget install wingetcreate` → `wingetcreate submit packaging\winget\generated` (or open a PR against `microsoft/winget-pkgs`). Do not package the portable ZIP for Winget; use the NSIS installer (`InstallerType: nullsoft`, `Scope: user`).
 
 ## 7. Code signing (deferred)
 

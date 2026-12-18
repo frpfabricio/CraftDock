@@ -96,12 +96,12 @@ pub static TIME_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^([01][0-9]|2[0-3]):[0-5][0-9]$").unwrap());
 pub static TPS_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"TPS from last 1m, 5m, 15m:\s*(?:Â§.)?\*?([0-9]+(?:\.[0-9]+)?),\s*(?:Â§.)?\*?([0-9]+(?:\.[0-9]+)?),\s*(?:Â§.)?\*?([0-9]+(?:\.[0-9]+)?)",
+        r"TPS from last 1m, 5m, 15m:\s*(?:§.)?\*?([0-9]+(?:\.[0-9]+)?),\s*(?:§.)?\*?([0-9]+(?:\.[0-9]+)?),\s*(?:§.)?\*?([0-9]+(?:\.[0-9]+)?)",
     )
     .unwrap()
 });
 pub static MSPT_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"Server tick times \(avg/min/max\):\s*(?:Â§.)?\*?([0-9]+(?:\.[0-9]+)?)").unwrap()
+    Regex::new(r"Server tick times \(avg/min/max\):\s*(?:§.)?\*?([0-9]+(?:\.[0-9]+)?)").unwrap()
 });
 
 /// Shortens a string to at most `n` Unicode scalar values.

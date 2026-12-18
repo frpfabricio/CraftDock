@@ -32,7 +32,7 @@
     "targets": ["nsis"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "publisher": "CraftDock",
-    "copyright": "Copyright Â© 2026 CraftDock contributors",
+    "copyright": "Copyright © 2026 CraftDock contributors",
     "shortDescription": "Local Minecraft server, plugin and mod manager",
     "longDescription": "CraftDock manages local Minecraft servers: Paper, Purpur, Fabric, Forge and NeoForge. Import existing servers or ZIP backups, export servers as ZIP, manage plugins (Modrinth / Hangar) on Paper/Purpur and server mods (Modrinth) on Fabric/Forge/NeoForge, players, backups, files, worlds, console and sharing. Available in English and Portuguese (Brazil).",
     "category": "Utility",
