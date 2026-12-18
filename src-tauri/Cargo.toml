@@ -1,0 +1,61 @@
+[package]
+name = "craftdock"
+version = "1.0.0"
+description = "Local Minecraft server manager (Paper, Purpur, Fabric, Forge, NeoForge)"
+authors = ["CraftDock contributors"]
+license = "MIT"
+repository = "https://github.com/frpfabricio/CraftDock"
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+name = "craftdock_lib"
+path = "src/lib.rs"
+
+[[bin]]
+name = "CraftDock"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-process = "2"
+tauri-plugin-updater = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+parking_lot = "0.12"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "native-tls"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+flate2 = "1"
+sha2 = "0.10"
+md-5 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+url = "2"
+percent-encoding = "2"
+which = "7"
+open = "5"
+gethostname = "0.5"
+tar = { version = "0.4", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Storage_FileSystem",
+  "Win32_System_JobObjects",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Threading",
+  "Win32_System_SystemInformation",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

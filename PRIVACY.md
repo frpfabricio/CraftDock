@@ -1,0 +1,51 @@
+# Privacy Policy
+
+_Last updated: 2026-12-18_
+
+CraftDock is a **local** Windows application. It does not have user accounts, analytics, telemetry, crash reporting or advertising, and it does not send your servers, files, logs, settings or personal data to CraftDock's authors.
+
+## What is stored on your PC
+
+Everything CraftDock knows lives in `%APPDATA%\.craftdock` (or the folder set in the `CRAFTDOCK_HOME` environment variable):
+
+- `Servers\` â€“ your Minecraft server folders, worlds, plugins or mods and each `meta.json`.
+- `Backups\` and `AutoBackups\` â€“ your backup ZIP files.
+- `config.json` â€“ app settings (language, default memory, Java path, JVM flags).
+- `logs\` â€“ the diagnostics log shown in **App settings â†’ Diagnostics**.
+- `java\` â€“ the optional portable Eclipse Temurin JDK 21 you choose to download.
+- `pids\` â€“ process IDs of running servers.
+
+CraftDock only reads and writes these files on your machine. Diagnostics are only copied to the clipboard when **you** press **Copy diagnostics** and are never uploaded automatically.
+
+## Network connections
+
+CraftDock only connects to the internet when you ask it to download, search or check something. The requests go directly to these third-party services (subject to their own privacy policies), with a User-Agent that identifies CraftDock and its version:
+
+| When | Service | Purpose |
+| --- | --- | --- |
+| Create/update a server or list Minecraft versions | PaperMC (`fill.papermc.io`, `api.papermc.io`), Purpur (`api.purpurmc.org`), Fabric (`meta.fabricmc.net`, `maven.fabricmc.net`), Forge (`files.minecraftforge.net`, `maven.minecraftforge.net`), NeoForge (`maven.neoforged.net`) | Version lists and official server/installer downloads |
+| Install or update plugins | Modrinth (`api.modrinth.com`, `cdn.modrinth.com`), Hangar (`hangar.papermc.io` and its download hosts) | Search, metadata, checksums and JAR downloads for Paper/Purpur |
+| Install or update mods | Modrinth (`api.modrinth.com`, `cdn.modrinth.com`) | Search, metadata, checksums and JAR downloads for Fabric/Forge/NeoForge |
+| Download portable Java 21 | Eclipse Adoptium (`api.adoptium.net` and its release download hosts) | Temurin JDK 21 download and SHA-256 checksum |
+| Check for CraftDock updates (**App settings â†’ Updates**) | GitHub (`github.com`, `objects.githubusercontent.com`) | Checks the public release feed and downloads a newer signed installer when you choose to install it |
+| Open documentation, EULA, license or issue pages | GitHub, `aka.ms` (opens in your default browser) | Opens the page you clicked |
+| Whitelist/operator player lookup (`api.mojang.com`, when a username is added) | Mojang | Resolves a Minecraft username to a UUID |
+| Public IP button in the Share tab (`api.ipify.org`, only when you click it) | ipify | Shows your public IP address and connection address |
+
+Downloaded files are checked against the checksums published by the service when available (SHA-256 for Paper, Purpur, Temurin and Hangar; SHA-512 for Modrinth). The Tauri updater verifies the cryptographic signature of update packages before installing them.
+
+## What is never collected
+
+- No analytics, usage statistics, telemetry or crash reports.
+- No access to files outside CraftDock's folders and the server folders you choose in CraftDock.
+- No background network traffic: there is no automatic phone-home. Update checks only run when you press the button in **App settings â†’ Updates**.
+
+## Your choices
+
+- Delete `%APPDATA%\.craftdock` to remove all CraftDock data, or uninstall CraftDock and remove that folder manually.
+- Block network access with your firewall; the app works offline for already-downloaded servers.
+- Review what **Copy diagnostics** puts on the clipboard before sharing it publicly.
+
+## Contact
+
+Questions or requests about this policy can be opened as an issue at <https://github.com/frpfabricio/CraftDock/issues> or reported privately as described in [SECURITY.md](SECURITY.md).

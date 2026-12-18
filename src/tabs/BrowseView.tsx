@@ -1,0 +1,331 @@
+import { useEffect, useReducer, useRef, useState } from "react";
+import { api } from "../api";
+import { Icon } from "../icons";
+import { useI18n } from "../i18n";
+import type { PanelState } from "../state";
+import { isModded, typeLabel, type InstalledPlugin, type SearchResult, type ServerMeta } from "../types";
+import { PicIcon, useRun, useToast } from "../ui";
+import { enc, fmtNum, pageList, timeAgo } from "../utils";
+
+export function BrowseView({
+  cur,
+  meta,
+  S,
+  onBack,
+}: {
+  cur: string;
+  meta: ServerMeta;
+  S: { current: PanelState };
+  onBack: () => void;
+}) {
+  const toast = useToast();
+  const { run } = useRun();
+  const { t } = useI18n();
+  const b = S.current.browse;
+  const U = (p: string) => `servers/${enc(cur)}/${p}`;
+  const label = typeLabel(meta.server_type);
+  const modded = isModded(meta.server_type);
+  const bsrc = modded ? "modrinth" : b.src;
+
+  const [installed, setInstalled] = useState<Set<string>>(new Set());
+  const [last, setLast] = useState<{ results: SearchResult[]; total: number }>({ results: [], total: 0 });
+  const [searching, setSearching] = useState(true);
+  const [searchErr, setSearchErr] = useState<string | null>(null);
+  const [installing, setInstalling] = useState<string | null>(null);
+  const [qInput, setQInput] = useState(b.q);
+  const [, force] = useReducer((x: number) => x + 1, 0);
+  const reqIdRef = useRef(0);
+  const aliveRef = useRef(true);
+  const debRef = useRef<number | undefined>(undefined);
+
+  const loadInstalled = async () => {
+    const r = await api.get<{ plugins: InstalledPlugin[] }>(U("plugins"));
+    const set = new Set(
+      (r.plugins || [])
+        .filter((p) => p.id)
+        .map((p) => (p.source === "local" ? "manual" : p.source) + ":" + p.id),
+    );
+    if (aliveRef.current) setInstalled(set);
+    return set;
+  };
+
+  const load = async () => {
+    const id = ++reqIdRef.current;
+    setSearching(true);
+    setSearchErr(null);
+    try {
+      const r = await api.get<{ results: SearchResult[]; total: number }>("search", {
+        q: b.q,
+        source: bsrc,
+        type: meta.server_type,
+        mc: meta.mc_version,
+        sort: b.sort,
+        offset: b.page * b.limit,
+        limit: b.limit,
+      });
+      if (id !== reqIdRef.current || !aliveRef.current) return;
+      setLast({ results: r.results || [], total: r.total || 0 });
+      setSearching(false);
+    } catch (e: any) {
+      if (id !== reqIdRef.current || !aliveRef.current) return;
+      setSearchErr(e.message);
+      setSearching(false);
+      setLast({ results: [], total: 0 });
+    }
+  };
+
+  useEffect(() => {
+    aliveRef.current = true;
+    (async () => {
+      try {
+        await loadInstalled();
+      } catch (e: any) {
+        if (aliveRef.current) toast(e.message, true);
+      }
+      if (!aliveRef.current) return;
+      load();
+    })();
+    return () => {
+      aliveRef.current = false;
+      window.clearTimeout(debRef.current);
+    };
+  }, []);
+
+  const onQuery = (v: string) => {
+    setQInput(v);
+    window.clearTimeout(debRef.current);
+    debRef.current = window.setTimeout(() => {
+      b.q = v;
+      b.page = 0;
+      load();
+    }, 350);
+  };
+
+  const install = async (r: SearchResult) => {
+    const key = r.source + ":" + r.id;
+    setInstalling(key);
+    try {
+      const out = await run(
+        () =>
+          api.post(U("plugins/install"), {
+            source: r.source,
+            id: r.id,
+            title: r.title,
+            icon: r.icon || "",
+            author: r.author,
+          }),
+        (o: any) =>
+          t("{title} {version} installed", { title: o.title, version: o.version }) +
+          (o.notes && o.notes.length ? "\n" + o.notes.join("\n") : ""),
+      );
+      if (out) {
+        await loadInstalled();
+        if (aliveRef.current && meta.status !== "stopped") {
+          toast(t(modded ? "Restart the server to load the mod." : "Restart the server to load the plugin."));
+        }
+      }
+    } catch (e: any) {
+      toast(e.message, true);
+    } finally {
+      if (aliveRef.current) setInstalling(null);
+    }
+  };
+
+  const pages = Math.ceil(last.total / b.limit);
+  const pager = () =>
+    pages > 1 ? (
+      <>
+        <button
+          disabled={b.page === 0}
+          onClick={() => {
+            b.page--;
+            load();
+          }}
+        >
+          <Icon name="back" size={16} />
+        </button>
+        {pageList(b.page, pages).map((i, idx) =>
+          i === "…" ? (
+            <span key={"e" + idx} className="muted">
+              …
+            </span>
+          ) : (
+            <button
+              key={i}
+              className={i === b.page ? "on" : ""}
+              onClick={() => {
+                b.page = i as number;
+                load();
+              }}
+            >
+              {i + 1}
+            </button>
+          ),
+        )}
+        <button
+          disabled={b.page >= pages - 1}
+          onClick={() => {
+            b.page++;
+            load();
+          }}
+        >
+          <span style={{ display: "inline-flex", transform: "rotate(180deg)" }}>
+            <Icon name="back" size={16} />
+          </span>
+        </button>
+      </>
+    ) : null;
+
+  return (
+    <>
+      <div className="row" style={{ marginBottom: 12 }}>
+        <button className="icon-btn" title={t("Back")} onClick={onBack}>
+          <Icon name="back" size={18} />
+        </button>
+        <div>
+          <b style={{ fontSize: 17 }}>{t("Browse content")}</b>
+          <div className="small muted">
+            {t("Installing to {name} · Minecraft {mc} · {label}", { name: meta.name, mc: meta.mc_version, label })}
+          </div>
+        </div>
+      </div>
+      <div className="row">
+        <div className="seg">
+          {(
+            [
+              ["modrinth", "Modrinth"],
+              ...(modded ? [] : [["hangar", "Hangar"]]),
+            ] as [PanelState["browse"]["src"], string][]
+          ).map(([k, lb]) => (
+            <button
+              key={k}
+              className={bsrc === k ? "on" : ""}
+              onClick={() => {
+                b.src = k;
+                b.page = 0;
+                force();
+                load();
+              }}
+            >
+              {lb}
+            </button>
+          ))}
+        </div>
+        <input
+          className="grow"
+          placeholder={t(modded ? "Search mods…" : "Search plugins…")}
+          value={qInput}
+          onChange={(e) => onQuery(e.target.value)}
+        />
+      </div>
+      <div className="row" style={{ margin: "10px 0" }}>
+        <select
+          value={b.sort}
+          onChange={(e) => {
+            b.sort = e.target.value;
+            b.page = 0;
+            force();
+            load();
+          }}
+        >
+          <option value="relevance">{t("Sort by: Relevance")}</option>
+          <option value="downloads">{t("Sort by: Most downloaded")}</option>
+          <option value="follows">{t("Sort by: Most followed")}</option>
+          <option value="newest">{t("Sort by: Newest")}</option>
+          <option value="updated">{t("Sort by: Recently updated")}</option>
+        </select>
+        <select
+          value={b.limit}
+          onChange={(e) => {
+            b.limit = +e.target.value;
+            b.page = 0;
+            force();
+            load();
+          }}
+        >
+          {[10, 20, 50].map((n) => (
+            <option key={n} value={n}>
+              {t("Show: {n}", { n })}
+            </option>
+          ))}
+        </select>
+        <span className="pill">
+          <Icon name="lock" size={12} />
+          {meta.mc_version}
+        </span>
+        <span className="pill">
+          <Icon name="lock" size={12} />
+          {label}
+        </span>
+      </div>
+      {!searching && !searchErr && <div className="pager" style={{ margin: "0 0 12px" }}>{pager()}</div>}
+      {searching ? (
+        <p className="muted" style={{ textAlign: "center", padding: 26 }}>
+          {t("Searching…")}
+        </p>
+      ) : searchErr ? (
+        <p className="warnbox" style={{ textAlign: "center", padding: 26 }}>
+          {searchErr}
+        </p>
+      ) : last.results.length ? (
+        last.results.map((r) => {
+          const key = r.source + ":" + r.id;
+          const isIn = installed.has(key);
+          return (
+            <div className="card pcard" key={key}>
+              <PicIcon url={r.icon} title={r.title} />
+              <div className="pmain">
+                <div className="ptitle">
+                  <b>{r.title}</b>
+                  <span className="muted"> {t("by {author}", { author: r.author })}</span>
+                </div>
+                <div className="pdesc">{r.description}</div>
+                <div className="tags">
+                  {(r.tags || []).map((tag, i) => (
+                    <span className="tag" key={i}>
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="pside">
+                {isIn ? (
+                  <span className="ibadge">
+                    <Icon name="check" size={14} />
+                    {t("Installed")}
+                  </span>
+                ) : (
+                  <button className="primary" disabled={installing === key} onClick={() => install(r)}>
+                    <Icon name="download" size={16} />
+                    {t("Install")}
+                  </button>
+                )}
+                <div className="stats">
+                  <span>
+                    <Icon name="download" size={14} />
+                    {fmtNum(r.downloads)}
+                  </span>
+                  <span>
+                    <Icon name="heart" size={14} />
+                    {fmtNum(r.follows)}
+                  </span>
+                  {r.updated ? (
+                    <span>
+                      <Icon name="clock" size={14} />
+                      {timeAgo(r.updated)}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          );
+        })
+      ) : (
+        <p className="muted" style={{ textAlign: "center", padding: 26 }}>
+          {t("Nothing found for Minecraft {mc}.", { mc: meta.mc_version })}
+        </p>
+      )}
+      {!searching && !searchErr && <div className="pager" style={{ margin: "12px 0" }}>{pager()}</div>}
+    </>
+  );
+}

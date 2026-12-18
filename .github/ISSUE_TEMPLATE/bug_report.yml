@@ -1,0 +1,87 @@
+name: Bug report
+description: Report something that is not working in CraftDock.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Do **not** include passwords, tokens, private server data or logs with personal paths you do not want public. For security issues, follow SECURITY.md instead of opening a public issue.
+  - type: input
+    id: version
+    attributes:
+      label: CraftDock version
+      description: Shown at the bottom of App settings (and in Copy diagnostics).
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: For example Windows 11 24H2 or Windows 10 22H2 (64-bit).
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install CraftDock?
+      options:
+        - NSIS installer (setup .exe)
+        - Portable ZIP
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: server_type
+    attributes:
+      label: Server type involved
+      multiple: true
+      options:
+        - Not server-specific (UI / settings / update)
+        - Paper
+        - Purpur
+        - Fabric
+        - Forge
+        - NeoForge
+        - Import / Export / Backups
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (optional)
+      description: Paste the result of App settings → Diagnostics → Copy diagnostics after reviewing it for private information.
+      render: text
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or logs (optional)
+      description: Drag and drop images or paste relevant log lines (remove personal information first).
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I am using the latest CraftDock release and the problem still happens there.
+          required: true
+        - label: I did not include private or sensitive information in this report.
+          required: true

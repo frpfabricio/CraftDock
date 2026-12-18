@@ -1,0 +1,146 @@
+name: Release Windows installer
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (for example v1.0.0); must match the version in src-tauri/tauri.conf.json"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          cache-on-failure: true
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Check Rust formatting
+        working-directory: src-tauri
+        run: cargo fmt --all -- --check
+
+      - name: Lint backend (Clippy)
+        working-directory: src-tauri
+        run: cargo clippy --release --all-targets -- -D warnings
+
+      - name: Run backend tests
+        working-directory: src-tauri
+        run: cargo test --release
+
+      - name: Validate tag and prepare names
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $tag = $env:RELEASE_TAG
+          if ($tag -ne "v$version") { throw "Tag '$tag' does not match tauri.conf.json version '$version' (expected v$version)" }
+          "VERSION=$version" >> $env:GITHUB_ENV
+          "TAG=$tag" >> $env:GITHUB_ENV
+          "INSTALLER=CraftDock_${version}_x64-setup.exe" >> $env:GITHUB_ENV
+          "PORTABLE=CraftDock_${version}_x64-portable.zip" >> $env:GITHUB_ENV
+
+      - name: Build signed release with updater artifacts
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw "Missing repository secret TAURI_SIGNING_PRIVATE_KEY" }
+          npm run tauri build -- --config src-tauri/tauri.release.conf.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $nsis = "src-tauri/target/release/bundle/nsis"
+          foreach ($f in @("$nsis/$env:INSTALLER", "$nsis/$env:INSTALLER.sig", "src-tauri/target/release/CraftDock.exe", "src-tauri/target/release/WebView2Loader.dll")) {
+            if (-not (Test-Path $f)) { throw "Expected build artifact not found: $f" }
+          }
+
+      - name: End-to-end smoke test
+        run: npm run test:e2e
+        env:
+          CRAFTDOCK_E2E_EXE: src-tauri/target/release/CraftDock.exe
+
+      - name: Install Syft
+        uses: anchore/sbom-action/download-syft@v0
+
+      - name: Generate SBOM (SPDX JSON)
+        shell: pwsh
+        run: |
+          syft scan dir:. --exclude "./src-tauri/target/**" --exclude "./node_modules/**" --exclude "./dist/**" --exclude "./.git/**" -o spdx-json=craftdock.spdx.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Stage release files, latest.json and checksums
+        shell: pwsh
+        run: |
+          $nsis = "src-tauri/target/release/bundle/nsis"
+          New-Item -ItemType Directory -Force dist-release, portable | Out-Null
+          Copy-Item "$nsis/$env:INSTALLER" dist-release/
+          Copy-Item "$nsis/$env:INSTALLER.sig" dist-release/
+          Copy-Item src-tauri/target/release/CraftDock.exe portable/
+          Copy-Item src-tauri/target/release/WebView2Loader.dll portable/
+          Compress-Archive -Path portable/* -DestinationPath "dist-release/$env:PORTABLE" -Force
+          Copy-Item craftdock.spdx.json dist-release/
+          $url = "https://github.com/${{ github.repository }}/releases/download/$env:TAG/$env:INSTALLER"
+          node scripts/latest-json.mjs --version "$env:VERSION" --sig "dist-release/$env:INSTALLER.sig" --url "$url" --out dist-release/latest.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/checksums.mjs dist-release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node -e "JSON.parse(require('fs').readFileSync('dist-release/latest.json','utf8')); console.log('latest.json is valid JSON')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Attest installer build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist-release/CraftDock_*_x64-setup.exe
+
+      - name: Attest portable ZIP build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist-release/CraftDock_*_x64-portable.zip
+
+      # Draft release: review the files and run the clean-VM checklist from docs/RELEASE.md,
+      # then publish it. Installed apps only see the update after the release is published.
+      - name: Create or update draft GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: CraftDock ${{ env.TAG }}
+          draft: true
+          prerelease: false
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist-release/CraftDock_*_x64-setup.exe
+            dist-release/CraftDock_*_x64-setup.exe.sig
+            dist-release/CraftDock_*_x64-portable.zip
+            dist-release/latest.json
+            dist-release/SHA256SUMS.txt
+            dist-release/craftdock.spdx.json

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/frpfabricio/CraftDock/security/advisories/new
+    about: Report vulnerabilities privately. Do not open a public issue for security problems.
+  - name: Download the latest release
+    url: https://github.com/frpfabricio/CraftDock/releases/latest
+    about: Get the newest installer, portable ZIP, checksums and release notes.
+  - name: Privacy policy
+    url: https://github.com/frpfabricio/CraftDock/blob/main/PRIVACY.md
+    about: What CraftDock stores locally and which services it contacts.

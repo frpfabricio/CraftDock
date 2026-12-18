@@ -1,0 +1,70 @@
+use std::fs;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::error::{ApiError, ApiResult};
+use crate::paths::Paths;
+use crate::util::atomic_write_text;
+
+/// Default RAM (MB) for new servers and servers that reset to the app defaults.
+pub const DEFAULT_RAM_MB: i64 = 4096;
+
+fn default_ram() -> i64 {
+    DEFAULT_RAM_MB
+}
+
+/// Global settings shared by every server (stored in `<home>/config.json`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Config {
+    /// Custom Java executable (empty = auto-detect).
+    #[serde(default)]
+    pub java_path: String,
+    /// Extra JVM arguments, split on whitespace (quotes supported).
+    #[serde(default)]
+    pub jvm_flags: String,
+    /// Default memory allocation in MB for servers without their own value.
+    #[serde(default = "default_ram")]
+    pub default_ram: i64,
+    /// UI language ("en" or "pt-BR").
+    #[serde(default)]
+    pub language: String,
+    #[serde(flatten, default)]
+    pub extra: Map<String, Value>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            java_path: String::new(),
+            jvm_flags: String::new(),
+            default_ram: default_ram(),
+            language: String::new(),
+            extra: Map::new(),
+        }
+    }
+}
+
+pub fn config_path(paths: &Paths) -> PathBuf {
+    paths.home.join("config.json")
+}
+
+pub fn read_config(paths: &Paths) -> Config {
+    let mut cfg = fs::read_to_string(config_path(paths))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Config>(&t).ok())
+        .unwrap_or_default();
+    if !(512..=65536).contains(&cfg.default_ram) {
+        cfg.default_ram = DEFAULT_RAM_MB;
+    }
+    // Memory is always a multiple of 512 MB (same step as the UI slider).
+    cfg.default_ram = ((cfg.default_ram + 256) / 512 * 512).clamp(512, 65536);
+    cfg
+}
+
+pub fn write_config(paths: &Paths, cfg: &Config) -> ApiResult<()> {
+    fs::create_dir_all(&paths.home)?;
+    let txt = serde_json::to_string_pretty(cfg).map_err(|e| ApiError::internal(e.to_string()))?;
+    atomic_write_text(&config_path(paths), &txt)
+}

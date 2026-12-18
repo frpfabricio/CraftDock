@@ -1,0 +1,42 @@
+{
+  "name": "craftdock",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Local Minecraft server manager (Paper, Purpur, Fabric, Forge, NeoForge)",
+  "license": "MIT",
+  "author": "CraftDock contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/frpfabricio/CraftDock.git"
+  },
+  "homepage": "https://github.com/frpfabricio/CraftDock#readme",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "test:e2e": "node scripts/e2e-smoke.mjs",
+    "screenshots": "node scripts/screenshots.mjs",
+    "notices": "node scripts/notices.mjs",
+    "checksums": "node scripts/checksums.mjs",
+    "latest-json": "node scripts/latest-json.mjs",
+    "winget": "node scripts/winget-manifest.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-clipboard-manager": "^2",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^5",
+    "typescript": "^5",
+    "vite": "^7"
+  }
+}
