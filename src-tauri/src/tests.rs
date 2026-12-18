@@ -471,9 +471,13 @@ fn names_paths_and_case_sensitivity() {
     assert!(!is_allowed_link(
         "https://github.com/frpfabricio/CraftDock/../other"
     ));
-    assert!(!is_allowed_link("https://github.com/frpfabricio/CraftDock-evil"));
+    assert!(!is_allowed_link(
+        "https://github.com/frpfabricio/CraftDock-evil"
+    ));
     assert!(!is_allowed_link("https://github.com/frpfabricio/other"));
-    assert!(!is_allowed_link("https://github.com/frpfabricio/CraftDock?x=1"));
+    assert!(!is_allowed_link(
+        "https://github.com/frpfabricio/CraftDock?x=1"
+    ));
     assert!(!is_allowed_link("http://github.com/frpfabricio/CraftDock"));
     let e = bad(
         core,
