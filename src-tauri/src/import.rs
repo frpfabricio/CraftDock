@@ -611,7 +611,8 @@ pub fn import_zip(
                 .map_err(|e| ApiError::new(format!("Invalid or corrupted ZIP file: {e}")))?;
             let name = m
                 .name()
-                .map_err(|e| ApiError::new(format!("Invalid or corrupted ZIP file: {e}")))?;
+                .map_err(|e| ApiError::new(format!("Invalid or corrupted ZIP file: {e}")))?
+                .into_owned();
             validate_zip_member(name.as_ref(), m.unix_mode(), Path::new(""))?;
             let raw = name.replace('\\', "/");
             let parts: Vec<String> = raw
@@ -662,7 +663,8 @@ pub fn import_zip(
                 .map_err(|e| ApiError::new(format!("Invalid or corrupted ZIP file: {e}")))?;
             let name = m
                 .name()
-                .map_err(|e| ApiError::new(format!("Invalid or corrupted ZIP file: {e}")))?;
+                .map_err(|e| ApiError::new(format!("Invalid or corrupted ZIP file: {e}")))?
+                .into_owned();
             let raw = name.replace('\\', "/");
             let parts_all: Vec<&str> = raw.split('/').filter(|p| !p.is_empty()).collect();
             let parts: Vec<&str> = match &strip {

@@ -305,7 +305,8 @@ fn safe_zip_extract(zip_path: &Path, dest: &Path) -> ApiResult<()> {
             .map_err(|e| ApiError::new(format!("Invalid Java archive: {e}")))?;
         let name = entry
             .name()
-            .map_err(|e| ApiError::new(format!("Invalid Java archive: {e}")))?;
+            .map_err(|e| ApiError::new(format!("Invalid Java archive: {e}")))?
+            .into_owned();
         let parts = zip_entry_parts(name.as_ref(), entry.unix_mode())?;
         if parts.is_empty() {
             continue;
