@@ -66,6 +66,21 @@ export const content = {
   "Unknown version": "Versão desconhecida",
   "Restore this version": "Restaurar esta versão",
 
+  // Mod / plugin health check
+  "Check for common problems": "Verificar problemas comuns",
+  "Check mods": "Verificar mods",
+  "Check plugins": "Verificar plugins",
+  "Mod check": "Verificação de mods",
+  "Plugin check": "Verificação de plugins",
+  "Checked {n} file(s): {errors} error(s), {warnings} warning(s).": "Verificados {n} arquivo(s): {errors} erro(s), {warnings} aviso(s).",
+  "No mods installed yet.": "Nenhum mod instalado ainda.",
+  "No plugins installed yet.": "Nenhum plugin instalado ainda.",
+  "No problems found! Everything looks compatible with this server.": "Nenhum problema encontrado! Tudo parece compatível com este servidor.",
+  "Error": "Erro",
+  "Warning": "Aviso",
+  "Invalid files: {files}": "Arquivos inválidos: {files}",
+  "{n} disabled file(s) were not checked.": "{n} arquivo(s) desativado(s) não foram verificados.",
+
   // Browse view
   "Search plugins…": "Pesquisar plugins…",
   "Search mods…": "Pesquisar mods…",

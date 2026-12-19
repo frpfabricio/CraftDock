@@ -12,12 +12,109 @@ use crate::error::{ApiError, ApiResult};
 use crate::paths::Paths;
 use crate::util::{atomic_write_text, clean_text, is_symlink, zip_entry_parts};
 
-const ADOPTIUM_ASSETS: &str =
-    "https://api.adoptium.net/v3/assets/latest/21/hotspot?architecture=x64&image_type=jdk&os=windows&vendor=eclipse";
 const MAX_JAVA_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// Java major versions CraftDock can download and manage, one folder per major version.
+pub const JAVA_MAJORS: [u32; 3] = [8, 17, 21];
+
+fn adoptium_assets_url(major: u32) -> String {
+    format!(
+        "https://api.adoptium.net/v3/assets/latest/{major}/hotspot?architecture=x64&image_type=jdk&os=windows&vendor=eclipse"
+    )
+}
 
 pub fn managed_root(paths: &Paths) -> PathBuf {
     paths.home.join("java")
+}
+
+fn java_exe_in_dir(dir: &Path) -> Option<PathBuf> {
+    let exe = dir.join("bin").join(java_exe_name());
+    if exe.is_file() && !is_symlink(&exe) {
+        Some(exe)
+    } else {
+        None
+    }
+}
+
+/// Managed JDK for a specific Java major version (`<home>/java/<major>/...`).
+pub fn find_managed_java_major(paths: &Paths, major: u32) -> Option<PathBuf> {
+    let root = managed_root(paths).join(major.to_string());
+    if let Some(exe) = java_exe_in_dir(&root) {
+        return Some(exe);
+    }
+    let rd = fs::read_dir(&root).ok()?;
+    let mut dirs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+    dirs.sort();
+    dirs.into_iter()
+        .filter(|p| p.is_dir())
+        .find_map(|d| java_exe_in_dir(&d))
+}
+
+/// Any managed Java install (prefers the newest major version, also understands the old
+/// layout where the JDK was extracted directly inside `<home>/java`).
+pub fn find_managed_java(paths: &Paths) -> Option<PathBuf> {
+    let root = managed_root(paths);
+    if let Some(exe) = java_exe_in_dir(&root) {
+        return Some(exe);
+    }
+    let mut majors: Vec<u32> = Vec::new();
+    if let Ok(rd) = fs::read_dir(&root) {
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if let Ok(m) = name.parse::<u32>() {
+                if entry.path().is_dir() {
+                    majors.push(m);
+                }
+            }
+        }
+    }
+    majors.sort_unstable();
+    majors.reverse();
+    for m in &majors {
+        if let Some(exe) = find_managed_java_major(paths, *m) {
+            return Some(exe);
+        }
+    }
+    // Legacy layout: old versions extracted `jdk-21.../bin/java.exe` straight into `<home>/java`.
+    let rd = fs::read_dir(&root).ok()?;
+    let mut dirs: Vec<PathBuf> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_dir()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.parse::<u32>().is_err())
+                    .unwrap_or(false)
+        })
+        .collect();
+    dirs.sort();
+    dirs.reverse();
+    dirs.into_iter().find_map(|d| java_exe_in_dir(&d))
+}
+
+/// Minecraft's Java requirement: below 1.17 needs Java 8, 1.17 to 1.20.4 needs Java 17,
+/// 1.20.5 and newer need Java 21.
+pub fn required_java_major(mc_version: &str) -> u32 {
+    let v = mc_version.trim();
+    let mut parts = v.split(['.', '-', '_']);
+    let first = parts.next().unwrap_or("");
+    let second = parts.next().unwrap_or("");
+    let third = parts.next().unwrap_or("0");
+    let minor: u32 = match second.parse() {
+        Ok(n) => n,
+        Err(_) => return 21,
+    };
+    if first != "1" {
+        return 21;
+    }
+    let patch: u32 = third.parse().unwrap_or(0);
+    if minor < 17 {
+        8
+    } else if minor == 17 || minor == 18 || minor == 19 || (minor == 20 && patch <= 4) {
+        17
+    } else {
+        21
+    }
 }
 
 fn java_exe_name() -> &'static str {
@@ -26,26 +123,6 @@ fn java_exe_name() -> &'static str {
     } else {
         "java"
     }
-}
-
-pub fn find_managed_java(paths: &Paths) -> Option<PathBuf> {
-    let root = managed_root(paths);
-    let direct = root.join("bin").join(java_exe_name());
-    if direct.is_file() && !is_symlink(&direct) {
-        return Some(direct);
-    }
-    let rd = fs::read_dir(&root).ok()?;
-    for entry in rd.flatten() {
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
-        }
-        let exe = path.join("bin").join(java_exe_name());
-        if exe.is_file() && !is_symlink(&exe) {
-            return Some(exe);
-        }
-    }
-    None
 }
 
 pub fn valid_custom_java(path: &str) -> ApiResult<Option<PathBuf>> {
@@ -65,8 +142,10 @@ pub fn valid_custom_java(path: &str) -> ApiResult<Option<PathBuf>> {
     Ok(Some(p))
 }
 
-/// Java used by a server: per-server override, global override, managed JDK, then PATH.
-pub fn resolve_java(core: &Core, meta_java: &str) -> ApiResult<PathBuf> {
+/// Java used by a server of Minecraft version `mc_version`: per-server override, global
+/// override, the managed JDK for the required Java version (8, 17 or 21), any managed JDK,
+/// then the Java found in PATH.
+pub fn resolve_java_for(core: &Core, meta_java: &str, mc_version: &str) -> ApiResult<PathBuf> {
     if let Some(p) = valid_custom_java(meta_java)? {
         return Ok(p);
     }
@@ -74,14 +153,24 @@ pub fn resolve_java(core: &Core, meta_java: &str) -> ApiResult<PathBuf> {
     if let Some(p) = valid_custom_java(&cfg.java_path)? {
         return Ok(p);
     }
+    let major = required_java_major(mc_version);
+    if let Some(p) = find_managed_java_major(&core.paths, major) {
+        return Ok(p);
+    }
     if let Some(p) = find_managed_java(&core.paths) {
         return Ok(p);
     }
     which::which("java").map_err(|_| {
-        ApiError::new(
-            "Java not found. Install Java 21 (for example Temurin) or use \"Download Java 21\" in Settings.",
-        )
+        ApiError::new(format!(
+            "Java {major} not found. Download Java {major} in Settings > Java (or install Temurin {major})."
+        ))
     })
+}
+
+/// Kept for the test-suite (no Minecraft version known -> defaults to Java 21).
+#[cfg(test)]
+pub fn resolve_java(core: &Core, meta_java: &str) -> ApiResult<PathBuf> {
+    resolve_java_for(core, meta_java, "")
 }
 
 fn effective_java(core: &Core) -> Option<PathBuf> {
@@ -137,12 +226,25 @@ pub fn java_info(core: &Core) -> Value {
     let system_version = system.as_deref().and_then(java_version);
     let managed_version = managed.as_deref().and_then(java_version);
     let effective_version = effective.as_deref().and_then(java_version);
+    let mut managed_majors = serde_json::Map::new();
+    for major in JAVA_MAJORS {
+        let p = find_managed_java_major(&core.paths, major);
+        managed_majors.insert(
+            major.to_string(),
+            json!({
+                "path": path_text(&p),
+                "installed": p.is_some(),
+                "version": p.as_deref().and_then(java_version),
+            }),
+        );
+    }
     json!({
         "system_path": path_text(&system),
         "system_version": system_version,
         "managed_path": path_text(&managed),
         "managed_version": managed_version,
         "managed_installed": managed.is_some(),
+        "managed_majors": managed_majors,
         "effective_path": path_text(&effective),
         "effective_version": effective_version,
         "custom": cfg.java_path,
@@ -331,18 +433,22 @@ fn safe_zip_extract(zip_path: &Path, dest: &Path) -> ApiResult<()> {
     Ok(())
 }
 
-/// Downloads a portable Temurin JDK 21 into `<home>/java` and returns its version.
-pub fn install_java(core: &Core) -> ApiResult<Value> {
-    if let Some(existing) = find_managed_java(&core.paths) {
+/// Downloads a portable Temurin JDK for `major` (8, 17 or 21) into `<home>/java/<major>`.
+pub fn install_java_major(core: &Core, major: u32) -> ApiResult<Value> {
+    if !JAVA_MAJORS.contains(&major) {
+        return Err(ApiError::new("Unsupported Java version (use 8, 17 or 21)."));
+    }
+    if let Some(existing) = find_managed_java_major(&core.paths, major) {
         let version = java_version(&existing).unwrap_or_default();
         return Ok(json!({
             "ok": true,
-            "msg": "Java 21 is already installed.",
+            "msg": format!("Java {major} is already installed."),
             "path": existing.to_string_lossy(),
             "version": version,
+            "major": major,
         }));
     }
-    let assets = core.http_get_json(ADOPTIUM_ASSETS, 60)?;
+    let assets = core.http_get_json(&adoptium_assets_url(major), 60)?;
     let first = assets
         .as_array()
         .and_then(|a| a.first())
@@ -368,9 +474,9 @@ pub fn install_java(core: &Core) -> ApiResult<Value> {
         .and_then(|v| v.as_str())
         .unwrap_or("21")
         .to_string();
-    let root = managed_root(&core.paths);
+    let root = managed_root(&core.paths).join(major.to_string());
     fs::create_dir_all(&root)?;
-    let zip_path = root.join("jdk21.zip");
+    let zip_path = root.join(format!("jdk{major}.zip"));
     let result = (|| -> ApiResult<()> {
         core.download(link, &zip_path, Some("sha256"), Some(checksum))?;
         safe_zip_extract(&zip_path, &root)?;
@@ -378,7 +484,7 @@ pub fn install_java(core: &Core) -> ApiResult<Value> {
     })();
     let _ = fs::remove_file(&zip_path);
     result?;
-    let exe = find_managed_java(&core.paths)
+    let exe = find_managed_java_major(&core.paths, major)
         .ok_or_else(|| ApiError::internal("Java was downloaded but could not be found."))?;
     let detected = java_version(&exe).unwrap_or(version);
     // Clear any custom global path so the freshly installed JDK is used automatically.
@@ -390,6 +496,7 @@ pub fn install_java(core: &Core) -> ApiResult<Value> {
         "msg": format!("Java {detected} installed."),
         "path": exe.to_string_lossy(),
         "version": detected,
+        "major": major,
     }))
 }
 

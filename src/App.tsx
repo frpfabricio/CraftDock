@@ -19,6 +19,7 @@ import { NewServerModal } from "./NewServerModal";
 import { ImportServerModal } from "./ImportServerModal";
 import { SettingsModal } from "./SettingsModal";
 import { AppSettingsModal } from "./AppSettingsModal";
+import { Dashboard } from "./Dashboard";
 import { EditorModal } from "./EditorModal";
 import logoWhite from "./assets/logo-white.png";
 
@@ -42,6 +43,7 @@ function Shell() {
   const [types, setTypes] = useState<ServerTypeInfo[]>(DEFAULT_SERVER_TYPES);
   const [servers, setServers] = useState<ServerListEntry[]>([]);
   const [cur, setCur] = useState<string | null>(null);
+  const [dashOpen, setDashOpen] = useState(false);
   const curRef = useRef<string | null>(null);
   const [metaState, setMetaState] = useState<{ name: string; meta: ServerMeta } | null>(null);
   const metaRef = useRef<ServerMeta | null>(null);
@@ -188,6 +190,7 @@ function Shell() {
   const select = useCallback(
     (name: string) => {
       const same = curRef.current === name;
+      setDashOpen(false);
       S.current = freshPanelState();
       setTab("content");
       setPlaceholder(null);
@@ -278,6 +281,16 @@ function Shell() {
           <aside>
             <div className="card side-card">
               <h2>{t("Servers")}</h2>
+              <button
+                className={"dashbtn" + (dashOpen ? " on" : "")}
+                onClick={() => {
+                  setDashOpen(true);
+                  refreshList(true);
+                }}
+              >
+                <Icon name="box" size={16} />
+                {t("Dashboard")}
+              </button>
               <div className="srv-list">
                 {servers.length ? (
                   servers.map((s) => (
@@ -321,8 +334,15 @@ function Shell() {
               </button>
             </div>
           </aside>
-          <section className="card panel">
-            {!cur && servers.length === 0 && !placeholder ? (
+          <section className={"card panel" + (cur && meta && tab === "logs" && !dashOpen ? " console-panel" : "")}>
+            {dashOpen ? (
+              <Dashboard
+                onOpenServer={(name) => {
+                  setDashOpen(false);
+                  select(name);
+                }}
+              />
+            ) : !cur && servers.length === 0 && !placeholder ? (
               <div className="onboard">
                 <div className="ob-head">
                   <span className="ob-logo">

@@ -9,8 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::core::Core;
 use crate::util::{
-    is_valid_player, now_unix_f64, truncate_chars, JOIN_RE, LEFT_RE, LIST_RE, MSPT_RE, READY_RE,
-    TPS_RE,
+    is_valid_player, now_unix_f64, truncate_chars, JOIN_RE, LEFT_RE, LIST_RE, READY_RE,
 };
 
 const RING_SIZE: usize = 3000;
@@ -33,8 +32,6 @@ pub struct Proc {
     /// this flag is treated as a crash.
     pub stop_requested: AtomicBool,
     players: Mutex<HashSet<String>>,
-    tps: Mutex<Option<(f64, f64, f64)>>,
-    mspt: Mutex<Option<f64>>,
     pub started: f64,
     finished: Mutex<bool>,
     finished_cv: Condvar,
@@ -60,8 +57,6 @@ impl Proc {
             ready: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
             players: Mutex::new(HashSet::new()),
-            tps: Mutex::new(None),
-            mspt: Mutex::new(None),
             started: now_unix_f64(),
             finished: Mutex::new(false),
             finished_cv: Condvar::new(),
@@ -141,26 +136,14 @@ impl Proc {
                 self.players.lock().unwrap().remove(m.as_str());
             }
         }
-        if READY_RE.is_match(&ln) {
-            self.ready.store(true, Ordering::SeqCst);
-        }
-        if let Some(c) = TPS_RE.captures(&ln) {
-            let v = |i: usize| {
-                c.get(i)
-                    .and_then(|m| m.as_str().parse::<f64>().ok())
-                    .unwrap_or(20.0)
-            };
-            *self.tps.lock().unwrap() = Some((v(1), v(2), v(3)));
-        }
-        if let Some(c) = MSPT_RE.captures(&ln) {
-            if let Some(x) = c.get(1).and_then(|m| m.as_str().parse::<f64>().ok()) {
-                *self.mspt.lock().unwrap() = Some(x);
+        if READY_RE.is_match(&ln) && !self.ready.swap(true, Ordering::SeqCst) {
+            if let Some(core) = self.core.upgrade() {
+                core.os_notify(
+                    "CraftDock",
+                    &format!("Server \"{}\" is online and ready to join.", self.name),
+                );
             }
         }
-    }
-
-    pub fn tps_info(&self) -> (Option<(f64, f64, f64)>, Option<f64>) {
-        (*self.tps.lock().unwrap(), *self.mspt.lock().unwrap())
     }
 
     /// Appends a raw line without parsing it as a game event.

@@ -3,7 +3,8 @@ import { writeText as clipboardWrite } from "@tauri-apps/plugin-clipboard-manage
 import { api } from "../api";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
-import type { ServerMeta, ShareInfo } from "../types";
+import type { MrpackResult, ServerMeta, ShareInfo } from "../types";
+import { isModded } from "../types";
 import { useRun, useToast } from "../ui";
 import { enc } from "../utils";
 
@@ -14,7 +15,23 @@ export function ShareTab({ cur, meta }: { cur: string; meta: ServerMeta }) {
   const U = (p: string) => `servers/${enc(cur)}/${p}`;
   const [d, setD] = useState<ShareInfo | null>(null);
   const [publicIp, setPublicIp] = useState<string | null>(null);
+  const [mrpack, setMrpack] = useState<MrpackResult | null>(null);
+  const [packing, setPacking] = useState(false);
   const aliveRef = useRef(true);
+  const modded = isModded(meta.server_type);
+
+  const exportPack = async () => {
+    setPacking(true);
+    try {
+      const r = await api.post<MrpackResult>(U("mrpack"));
+      setMrpack(r);
+      toast(r.warning ? t("Package saved with warnings: {file}", { file: r.file }) : t("Package saved: {file}", { file: r.file }));
+    } catch (e: any) {
+      toast(e.message, true);
+    } finally {
+      setPacking(false);
+    }
+  };
 
   useEffect(() => {
     aliveRef.current = true;
@@ -103,6 +120,46 @@ export function ShareTab({ cur, meta }: { cur: string; meta: ServerMeta }) {
           {t("Find my public IP")}
         </button>
       </div>
+      {modded && (
+        <div className="note">
+          <h2>{t("Play with friends (same mods)")}</h2>
+          <p className="small">
+            {t(
+              "Export your mods as a .mrpack file. Your friends can import it in the Modrinth App or Prism Launcher to get the same mods with one click.",
+            )}
+          </p>
+          <button disabled={packing} onClick={exportPack}>
+            <Icon name="download" size={16} />
+            {packing ? t("Creating package…") : t("Export mods package (.mrpack)")}
+          </button>
+          {mrpack && (
+            <div style={{ marginTop: 10 }}>
+              <p className="small" style={{ margin: "0 0 4px" }}>
+                <b>{mrpack.file}</b>
+              </p>
+              <p className="small muted" style={{ margin: "0 0 4px" }}>
+                {t("Mods from Modrinth: {m} · Extra files included: {o} · Saved in {path}", {
+                  m: mrpack.modrinth,
+                  o: mrpack.overrides,
+                  path: mrpack.path,
+                })}
+              </p>
+              {mrpack.warning ? (
+                <p className="small" style={{ color: "var(--warn)", margin: "4px 0" }}>
+                  {mrpack.warning}
+                </p>
+              ) : null}
+              {mrpack.loader_missing ? (
+                <p className="small" style={{ color: "var(--warn)", margin: "4px 0" }}>
+                  {t(
+                    "The loader version was not detected; your friends may need to choose it when importing.",
+                  )}
+                </p>
+              ) : null}
+            </div>
+          )}
+        </div>
+      )}
       <div className="note">
         <h2>{t("How to play with friends")}</h2>
         <p className="small">

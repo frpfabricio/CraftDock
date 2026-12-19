@@ -3,9 +3,9 @@ import { api, openUrl } from "./api";
 import { Icon, type IconName } from "./icons";
 import { useI18n } from "./i18n";
 import type { PanelState } from "./state";
-import type { ExportResult, ServerListEntry, ServerMeta, ServerStats } from "./types";
+import type { Diagnosis, ExportResult, ServerIcon, ServerListEntry, ServerMeta, ServerStats, UpdateCheck, UpdateInstallResult } from "./types";
 import { typeLabel } from "./types";
-import { MenuButton, useRun, useToast } from "./ui";
+import { MenuButton, useAsk, useRun, useToast } from "./ui";
 import { enc, fmtSize, fmtUptime } from "./utils";
 import { ContentTab } from "./tabs/ContentTab";
 import { BrowseView } from "./tabs/BrowseView";
@@ -56,6 +56,7 @@ export function ServerPanel({
   onEdit,
 }: Props) {
   const toast = useToast();
+  const ask = useAsk();
   const { t } = useI18n();
   const { busy, run } = useRun();
   const { run: runBg } = useRun();
@@ -66,6 +67,65 @@ export function ServerPanel({
 
   const [stats, setStats] = useState<ServerStats | null>(null);
   const [freePort, setFreePort] = useState<number | null>(null);
+  const [iconUrl, setIconUrl] = useState<string | null>(null);
+  const [diag, setDiag] = useState<Diagnosis | null>(null);
+  const [upd, setUpd] = useState<UpdateCheck | null>(null);
+  const [checkingUpd, setCheckingUpd] = useState(false);
+  const [updating, setUpdating] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .get<ServerIcon>(U("icon"))
+      .then((r) => {
+        if (alive) setIconUrl(r.exists && r.data_url ? r.data_url : null);
+      })
+      .catch(() => {});
+    api
+      .get<Diagnosis>(U("diagnosis"))
+      .then((r) => {
+        if (alive) setDiag(r.available ? r : null);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [cur, panelGen]);
+
+  const runDiagnose = async () => {
+    const r = await run(() => api.post<Diagnosis>(U("diagnose")), t("Diagnosis updated."));
+    if (r) setDiag(r.available ? r : null);
+  };
+
+  const checkUpdates = async () => {
+    setCheckingUpd(true);
+    try {
+      const r = await api.get<UpdateCheck>(U("update-check"));
+      setUpd(r);
+      toast(r.note);
+    } catch (e: any) {
+      toast(e.message, true);
+    } finally {
+      setCheckingUpd(false);
+    }
+  };
+
+  const installUpdate = async () => {
+    if (!upd) return;
+    if (!(await ask(t("Install the latest {label} build? CraftDock creates a backup first.", { label: upd.label })))) return;
+    setUpdating(true);
+    try {
+      const r = await api.post<UpdateInstallResult>(U("update"));
+      toast(r.msg + (r.backup ? " · " + t("Backup: {file}", { file: r.backup }) : ""));
+      setUpd(null);
+      refreshList(true);
+      onReload();
+    } catch (e: any) {
+      toast(e.message, true);
+    } finally {
+      setUpdating(false);
+    }
+  };
 
   useEffect(() => {
     if (!running) {
@@ -187,7 +247,7 @@ export function ServerPanel({
     <>
       <div className="head">
         <div className="sicon">
-          <Icon name="cube" size={30} />
+          {iconUrl ? <img src={iconUrl} alt="" /> : <Icon name="cube" size={30} />}
         </div>
         <div className="hmain">
           <h3>{meta.name}</h3>
@@ -202,19 +262,6 @@ export function ServerPanel({
         </div>
         {running && meta.status === "ready" && stats?.running && (
           <div className="chips hstats">
-            {stats.tps && (
-              <span
-                className={"chip" + (stats.tps[0] < 15 ? " bad" : "")}
-                title={t("TPS (1m / 5m / 15m): {v}", { v: stats.tps.map((x) => x.toFixed(1)).join(" / ") })}
-              >
-                TPS {stats.tps[0].toFixed(1)}
-              </span>
-            )}
-            {stats.mspt != null && (
-              <span className="chip" title={t("Average tick time (milliseconds)")}>
-                {stats.mspt.toFixed(1)} ms
-              </span>
-            )}
             {stats.cpu != null && (
               <span className="chip" title={t("CPU used by the server process")}>
                 CPU {stats.cpu.toFixed(0)}%
@@ -258,6 +305,12 @@ export function ServerPanel({
           icon="dots"
           size={20}
           items={[
+            {
+              label: t("Check server updates"),
+              icon: "refresh",
+              disabled: checkingUpd,
+              onClick: checkUpdates,
+            },
             { label: t("Open server folder"), icon: "folder", onClick: () => openFolder("server") },
             { label: t("Export server (.zip)"), icon: "download", onClick: doExport },
             { label: t("Open backups folder"), icon: "download", onClick: () => openFolder("backups") },
@@ -302,6 +355,62 @@ export function ServerPanel({
               {t("Use port {port}", { port: freePort })}
             </button>
           )}
+        </div>
+      ) : null}
+
+      {upd && (
+        <div className="note" style={{ margin: "14px 0 0" }}>
+          <div className="row">
+            <span className="small" style={{ flex: 1 }}>
+              {upd.note}
+            </span>
+            {upd.update_available && upd.installed && (
+              <button
+                className="primary"
+                disabled={running || updating || busy}
+                title={running ? t("Stop the server before updating.") : undefined}
+                onClick={installUpdate}
+              >
+                <Icon name="download" size={16} />
+                {updating ? t("Updating…") : t("Update to {version}", { version: upd.latest })}
+              </button>
+            )}
+            {upd.update_available && !upd.installed ? (
+              <span className="small muted">{t("Use the Download button above.")}</span>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      {diag?.available && diag.kind ? (
+        <div className="note diag" style={{ margin: "14px 0 0" }}>
+          <div className="row">
+            <b style={{ flex: 1 }}>
+              <Icon name="cpu" size={15} /> {t("Last problem")}: {diag.title}
+            </b>
+            {!running && (
+              <button onClick={runDiagnose} disabled={busy}>
+                <Icon name="refresh" size={15} />
+                {t("Analyze again")}
+              </button>
+            )}
+          </div>
+          <p className="small" style={{ margin: "6px 0 4px" }}>
+            {diag.summary}
+          </p>
+          {diag.advice ? (
+            <p className="small muted" style={{ margin: "0 0 6px" }}>
+              {diag.advice}
+            </p>
+          ) : null}
+          {diag.culprit ? (
+            <p className="small" style={{ margin: "0 0 6px" }}>
+              <b>{t("Likely culprit")}:</b> <code>{diag.culprit}</code>
+            </p>
+          ) : null}
+          {diag.details && diag.details.length > 0 ? (
+            <pre className="diaglog small">{diag.details.join("\n")}</pre>
+          ) : null}
         </div>
       ) : null}
 

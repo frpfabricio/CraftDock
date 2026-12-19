@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
-import type { PlayerHistoryEntry, PlayersInfo, ServerMeta, ServerStats } from "../types";
+import type { PlayerHistoryEntry, PlayersInfo, PlayerStats, ServerMeta } from "../types";
 import { useAsk, useRun, useToast } from "../ui";
 import { enc, fmtDate } from "../utils";
 
@@ -15,7 +15,7 @@ export function PlayersTab({ cur, meta }: { cur: string; meta: ServerMeta }) {
   const [data, setData] = useState<PlayersInfo | null>(null);
   const [wl, setWl] = useState<string[]>([]);
   const [hist, setHist] = useState<PlayerHistoryEntry[] | null>(null);
-  const [tps, setTps] = useState<number | null>(null);
+  const [pstats, setPstats] = useState<PlayerStats | null>(null);
   const [nm, setNm] = useState("");
   const [opName, setOpName] = useState("");
   const [opLevel, setOpLevel] = useState("4");
@@ -26,8 +26,6 @@ export function PlayersTab({ cur, meta }: { cur: string; meta: ServerMeta }) {
   const [histQ, setHistQ] = useState("");
   const lastSigRef = useRef("");
   const reloadRef = useRef<(() => void) | null>(null);
-  const runningRef = useRef(false);
-  runningRef.current = meta.status !== "stopped";
 
   useEffect(() => {
     let cancelled = false;
@@ -53,20 +51,16 @@ export function PlayersTab({ cur, meta }: { cur: string; meta: ServerMeta }) {
         } catch {
           /* ignore */
         }
-        if (runningRef.current) {
-          try {
-            const s = await api.get<ServerStats>(U("stats"));
-            if (!cancelled) setTps(s.running && s.tps ? s.tps[0] : null);
-          } catch {
-            /* ignore */
-          }
-        } else if (!cancelled) {
-          setTps(null);
-        }
         if (force) {
           try {
             const h = await api.get<{ players?: PlayerHistoryEntry[] }>(U("players/history"));
             if (!cancelled) setHist(h.players || []);
+          } catch {
+            /* ignore */
+          }
+          try {
+            const st = await api.get<PlayerStats>(U("players/stats"));
+            if (!cancelled) setPstats(st);
           } catch {
             /* ignore */
           }
@@ -239,11 +233,6 @@ export function PlayersTab({ cur, meta }: { cur: string; meta: ServerMeta }) {
     <>
       <div className="row">
         <h2 style={{ margin: 0, flex: 1 }}>{t("Online now ({n})", { n: data.online.length })}</h2>
-        {tps != null && (
-          <span className={"chip" + (tps < 15 ? " bad" : "")} title={t("Current ticks per second")}>
-            TPS {tps.toFixed(1)}
-          </span>
-        )}
         <button
           disabled={!data.ready}
           onClick={() => {
@@ -528,6 +517,60 @@ export function PlayersTab({ cur, meta }: { cur: string; meta: ServerMeta }) {
       )}
       {histShown.length > 0 && histShown[0].last_seen > 0 && (
         <p className="small muted">{t("Latest activity: {date}", { date: fmtDate(histShown[0].last_seen) })}</p>
+      )}
+
+      <div className="row" style={{ marginTop: 18 }}>
+        <h2 style={{ margin: 0, flex: 1 }}>{t("Player statistics")}</h2>
+        <button
+          onClick={() => {
+            api
+              .get<PlayerStats>(U("players/stats"))
+              .then((r) => setPstats(r))
+              .catch((e: any) => toast(e.message, true));
+          }}
+        >
+          <Icon name="refresh" size={16} />
+          {t("Refresh statistics")}
+        </button>
+      </div>
+      <p className="muted small">
+        {t("Read from the world save files. Play time, deaths and kills are updated when the player leaves or the world saves.")}
+      </p>
+      {pstats && pstats.players.length ? (
+        <table>
+          <thead>
+            <tr>
+              <th>{t("Player")}</th>
+              <th>{t("Hours played")}</th>
+              <th>{t("Deaths")}</th>
+              <th>{t("Mob kills")}</th>
+              <th>{t("Player kills")}</th>
+              <th>{t("Last seen")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pstats.players.map((p) => (
+              <tr key={p.uuid}>
+                <td>
+                  <b>{p.name}</b>
+                  {p.online ? <span className="pill good" style={{ marginLeft: 6 }}>{t("Online")}</span> : null}
+                  <div className="small muted">{p.uuid}</div>
+                </td>
+                <td>{p.play_time_hours.toFixed(1)} h</td>
+                <td>{p.deaths}</td>
+                <td>{p.mob_kills}</td>
+                <td>{p.player_kills}</td>
+                <td>{p.last_seen ? fmtDate(p.last_seen) : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="muted">
+          {pstats
+            ? t("No player statistics yet. Start the server and play once so Minecraft can create them.")
+            : t("Loading…")}
+        </p>
       )}
     </>
   );

@@ -1,4 +1,4 @@
-//! Background monitoring and automation: CPU/memory/TPS stats, crash detection with optional
+//! Background monitoring and automation: CPU/memory stats, crash detection with optional
 //! auto-restart, scheduled backups (with retention) and scheduled restart/stop with chat warnings.
 
 use std::collections::{HashMap, HashSet};
@@ -19,7 +19,6 @@ use crate::util::{now_unix, now_unix_f64};
 pub struct MonState {
     /// Last CPU sample per server: (process CPU time in 100 ns ticks, wall clock instant).
     pub samples: HashMap<String, (u64, Instant)>,
-    pub last_tps_query: HashMap<String, Instant>,
     pub last_backup: HashMap<String, f64>,
     pub restart_anchor: HashMap<String, f64>,
     pub fired: HashSet<String>,
@@ -80,7 +79,7 @@ impl Core {
         });
     }
 
-    /// Live stats for the server header (CPU % of the whole machine, memory, TPS, players).
+    /// Live stats for the server header (CPU % of the whole machine, memory, players).
     pub fn server_stats(&self, name: &str) -> ApiResult<Value> {
         let sd = self.sdir_of(name)?;
         let Some(pr) = self.running_proc(name) else {
@@ -93,7 +92,6 @@ impl Core {
         let ram_bytes = (meta.ram.max(512) as u64) * 1024 * 1024;
         let uptime = (now_unix_f64() - pr.started).max(0.0) as i64;
         let players = pr.online_players().len();
-        let (tps, mspt) = pr.tps_info();
         let mut cpu: Option<f64> = None;
         let mut mem: u64 = 0;
         if let Some((ticks, working_set)) = crate::win::cpu_ticks_and_mem(pr.pid) {
@@ -113,18 +111,12 @@ impl Core {
             }
             mon.samples.insert(name.to_string(), (ticks, now));
         }
-        let tps_json = match tps {
-            Some((a, b, c)) => json!([a, b, c]),
-            None => Value::Null,
-        };
         Ok(json!({
             "running": true,
             "pid": pr.pid,
             "cpu": cpu,
             "mem": mem,
             "mem_max": ram_bytes,
-            "tps": tps_json,
-            "mspt": mspt,
             "uptime": uptime,
             "players": players,
         }))
@@ -148,6 +140,15 @@ impl Core {
         } else {
             "no exit code".to_string()
         };
+        let diag = crate::crash::diagnose_crash(self, name, &sd, ready, code);
+        let diag_title = diag["title"]
+            .as_str()
+            .unwrap_or("The server stopped unexpectedly")
+            .to_string();
+        self.os_notify(
+            &format!("CraftDock — {name}"),
+            &format!("{diag_title}. Open CraftDock to see the details."),
+        );
         if !ready {
             self.push_notice(format!(
                 "Server \"{name}\" exited before it finished starting ({code_txt}). Check the console."
@@ -243,25 +244,6 @@ impl Core {
     fn tick_server(&self, name: &str, sd: &std::path::Path, meta: &Meta, status: &'static str) {
         let now = now_unix_f64();
         let ready = status == "ready";
-
-        // ---- TPS sampling (the console output of `tps` is parsed by Proc) ----
-        if ready {
-            let due = {
-                let mut mon = self.mon.lock().unwrap();
-                let due = mon
-                    .last_tps_query
-                    .get(name)
-                    .map(|t| t.elapsed() >= Duration::from_secs(10))
-                    .unwrap_or(true);
-                if due {
-                    mon.last_tps_query.insert(name.to_string(), Instant::now());
-                }
-                due
-            };
-            if due {
-                let _ = self.send_cmd(name, "tps");
-            }
-        }
 
         // ---- automatic backups ----
         if meta.auto_backup_mins > 0 {
@@ -410,15 +392,19 @@ impl Core {
     fn fire_action(&self, name: &str, kind: &str) {
         if kind == "restart" {
             match self.restart_server(name) {
-                Ok(()) => self.push_notice(format!(
-                    "Scheduled restart: server \"{name}\" is restarting."
-                )),
+                Ok(()) => {
+                    let msg = format!("Scheduled restart: server \"{name}\" is restarting.");
+                    self.os_notify("CraftDock", &msg);
+                    self.push_notice(msg)
+                }
                 Err(e) => self.push_notice(format!("Scheduled restart of \"{name}\" failed: {e}")),
             }
         } else {
             match self.stop_server(name) {
                 Ok(()) => {
-                    self.push_notice(format!("Scheduled stop: server \"{name}\" is stopping."))
+                    let msg = format!("Scheduled stop: server \"{name}\" is stopping.");
+                    self.os_notify("CraftDock", &msg);
+                    self.push_notice(msg)
                 }
                 Err(e) => self.push_notice(format!("Scheduled stop of \"{name}\" failed: {e}")),
             }

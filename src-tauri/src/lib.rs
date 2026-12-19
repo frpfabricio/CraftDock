@@ -1,11 +1,16 @@
 mod backup;
 mod config;
 mod core;
+mod crash;
+mod customize;
+mod dashboard;
 mod error;
 mod files;
 mod import;
 mod java;
+mod modcheck;
 mod monitor;
+mod mrpack;
 mod net;
 #[cfg(test)]
 mod paper;
@@ -17,6 +22,7 @@ mod server;
 mod servertypes;
 #[cfg(test)]
 mod tests;
+mod update_assist;
 mod util;
 mod win;
 
@@ -24,6 +30,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::thread;
 
 use serde_json::{json, Map, Value};
 use tauri::ipc::{InvokeBody, Request};
@@ -92,7 +99,20 @@ impl Core {
             }
         }
         if seg.len() == 2 && seg[0] == "java" && seg[1] == "install" && method == "POST" {
-            return java::install_java(self);
+            let major = match body_ref.get("major") {
+                None | Some(Value::Null) => 21,
+                Some(Value::Number(n)) => n
+                    .as_u64()
+                    .filter(|n| *n <= 100)
+                    .ok_or_else(|| ApiError::new("Invalid Java version."))?
+                    as u32,
+                Some(Value::String(s)) => s
+                    .trim()
+                    .parse::<u32>()
+                    .map_err(|_| ApiError::new("Invalid Java version."))?,
+                Some(_) => return Err(ApiError::new("Invalid Java version.")),
+            };
+            return java::install_java_major(self, major);
         }
         if seg.len() == 2 && seg[0] == "java" && seg[1] == "validate" && method == "POST" {
             let path = body_str(Some(body_ref), "path").unwrap_or("");
@@ -138,6 +158,8 @@ impl Core {
                     "jvm_flags": cfg.jvm_flags,
                     "default_ram": cfg.default_ram,
                     "language": lang,
+                    "notifications": cfg.notifications,
+                    "close_to_tray": cfg.close_to_tray,
                 }));
             }
             if method == "PUT" || method == "POST" {
@@ -149,10 +171,32 @@ impl Core {
                     };
                     cfg.language = normalize_language(s)?;
                 }
+                if let Some(v) = body_ref.get("notifications") {
+                    if let Some(b) = v.as_bool() {
+                        cfg.notifications = b;
+                    } else {
+                        return Err(ApiError::new("Invalid value for notifications."));
+                    }
+                }
+                if let Some(v) = body_ref.get("close_to_tray") {
+                    if let Some(b) = v.as_bool() {
+                        cfg.close_to_tray = b;
+                    } else {
+                        return Err(ApiError::new("Invalid value for close_to_tray."));
+                    }
+                }
                 config::write_config(&self.paths, &cfg)?;
                 self.diag(&format!("Config updated (language: {})", cfg.language));
-                return Ok(json!({ "ok": true, "language": cfg.language }));
+                return Ok(json!({
+                    "ok": true,
+                    "language": cfg.language,
+                    "notifications": cfg.notifications,
+                    "close_to_tray": cfg.close_to_tray,
+                }));
             }
+        }
+        if seg.len() == 1 && seg[0] == "dashboard" && method == "GET" {
+            return dashboard::dashboard(self);
         }
         if seg.len() == 1 && seg[0] == "diagnostics" && method == "GET" {
             let lines =
@@ -578,6 +622,24 @@ impl Core {
                 let file = qs_get(qs, "file", "");
                 return plugins::plugin_config_folder(self, &sd, file);
             }
+            ("icon", "GET") => return customize::get_server_icon(self, &name),
+            ("icon", "POST") => {
+                let b64 = match body_ref.get("data_base64") {
+                    Some(Value::String(s)) => s.as_str(),
+                    _ => return Err(ApiError::new("Invalid image data.")),
+                };
+                let data = customize::b64_decode(b64)
+                    .ok_or_else(|| ApiError::new("Invalid image data."))?;
+                return customize::set_server_icon_upload(self, &name, &data);
+            }
+            ("icon", "DELETE") => return customize::delete_server_icon(self, &name),
+            ("health", "GET") => return modcheck::health(self, &name, &sd),
+            ("mrpack", "POST") => return mrpack::export_mrpack(self, &name, &sd),
+            ("diagnosis", "GET") => return Ok(crash::get_diagnosis(self, &name)),
+            ("diagnose", "POST") => return crash::diagnose_now(self, &name, &sd),
+            ("update-check", "GET") => return update_assist::update_check(self, &name, &sd),
+            ("update", "POST") => return update_assist::update_server(self, &name, &sd),
+            ("players", "GET") if sub == "stats" => return dashboard::player_stats(self, &sd),
             _ => {}
         }
         Err(ApiError::not_found("Route not found."))
@@ -743,6 +805,46 @@ fn confirm_close(
         .map_err(|e| ApiError::internal(format!("Could not close the window: {e}")))
 }
 
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    let open_item = MenuItem::with_id(app, "tray-open", "Open CraftDock", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "tray-quit", "Quit CraftDock", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open_item, &quit_item])?;
+    let mut builder = TrayIconBuilder::with_id("craftdock-tray")
+        .tooltip("CraftDock")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "tray-open" => show_main_window(app),
+            "tray-quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon);
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Only one CraftDock may run at a time; a second launch just brings the window forward.
@@ -761,6 +863,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(core.clone())
         .manage(CloseState(AtomicBool::new(false)))
@@ -771,16 +874,35 @@ pub fn run() {
             upload_server_zip,
             confirm_close
         ])
+        .setup(|app| {
+            let core = app.state::<Arc<Core>>().inner().clone();
+            core.set_app_handle(app.handle().clone());
+            let _ = build_tray(app);
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let close_state = window.state::<CloseState>();
                 if close_state.0.swap(false, Ordering::SeqCst) {
-                    return; // confirmed by the user: let the window close
+                    // Confirmed by the user: exit for real (RunEvent::Exit stops the servers).
+                    api.prevent_close();
+                    let app = window.app_handle().clone();
+                    thread::spawn(move || app.exit(0));
+                    return;
                 }
                 let core = window.state::<Arc<Core>>().inner().clone();
                 if core.has_running_servers() {
                     api.prevent_close();
                     let _ = window.emit("close-requested", ());
+                    return;
+                }
+                if crate::config::read_config(&core.paths).close_to_tray {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    core.os_notify(
+                        "CraftDock",
+                        "CraftDock is still running in the system tray. Click the icon to open it again.",
+                    );
                 }
             }
         })

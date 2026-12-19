@@ -4,7 +4,7 @@ import { Icon } from "./icons";
 import { useI18n } from "./i18n";
 import { detectJava, JavaFlagsEditor, JavaPathField, MemorySlider, ramMax, snapRam } from "./JavaMemory";
 import { isModded, typeLabel } from "./types";
-import type { ExportResult, JavaInfo, ServerMeta } from "./types";
+import type { ExportResult, JavaInfo, ServerIcon, ServerMeta } from "./types";
 import { Modal, Nav, SRow, STitle, Toggle, useAsk, useRun, useToast, type NavGroups } from "./ui";
 import { enc, fmtSize, vcmp } from "./utils";
 
@@ -12,11 +12,92 @@ interface SD {
   props: Record<string, string>;
   javaInfo: JavaInfo | null;
   wl: string[];
+  icon: string;
 }
 
 const onEnterBlur = (e: React.KeyboardEvent<HTMLInputElement>) => {
   if (e.key === "Enter") e.currentTarget.blur();
 };
+
+const MC_COLORS: Record<string, string> = {
+  "0": "#000000",
+  "1": "#0000AA",
+  "2": "#00AA00",
+  "3": "#00AAAA",
+  "4": "#AA0000",
+  "5": "#AA00AA",
+  "6": "#FFAA00",
+  "7": "#AAAAAA",
+  "8": "#555555",
+  "9": "#5555FF",
+  a: "#55FF55",
+  b: "#55FFFF",
+  c: "#FF5555",
+  d: "#FF55FF",
+  e: "#FFFF55",
+  f: "#FFFFFF",
+};
+
+function MotdPreview({ text }: { text: string }) {
+  const parts: React.ReactNode[] = [];
+  let color = "#AAAAAA";
+  let bold = false;
+  let italic = false;
+  let underline = false;
+  let strike = false;
+  let buf = "";
+  let k = 0;
+  const push = () => {
+    if (!buf) return;
+    parts.push(
+      <span
+        key={k++}
+        style={{
+          color,
+          fontWeight: bold ? 700 : 400,
+          fontStyle: italic ? "italic" : "normal",
+          textDecoration:
+            [underline ? "underline" : "", strike ? "line-through" : ""].filter(Boolean).join(" ") || undefined,
+        }}
+      >
+        {buf}
+      </span>,
+    );
+    buf = "";
+  };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if ((ch === "§" || ch === "&") && i + 1 < text.length) {
+      const code = text[i + 1].toLowerCase();
+      if (MC_COLORS[code]) {
+        push();
+        color = MC_COLORS[code];
+        bold = italic = underline = strike = false;
+        i++;
+        continue;
+      }
+      if ("klmno".includes(code)) {
+        push();
+        if (code === "l") bold = true;
+        if (code === "m") strike = true;
+        if (code === "n") underline = true;
+        if (code === "o") italic = true;
+        i++;
+        continue;
+      }
+      if (code === "r") {
+        push();
+        color = "#AAAAAA";
+        bold = italic = underline = strike = false;
+        i++;
+        continue;
+      }
+    }
+    buf += ch;
+  }
+  push();
+  return <span className="motdprev">{parts.length ? parts : <span style={{ color }}>{text}</span>}</span>;
+}
 
 const SERVER_PAGES = ["general", "version", "memory", "network", "automation", "gameplay", "players"];
 
@@ -49,6 +130,8 @@ export function SettingsModal({
   const [jvmFlags, setJvmFlags] = useState("");
   const [portInfo, setPortInfo] = useState<{ port: number; in_use: boolean; free: number | null } | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [iconBusy, setIconBusy] = useState(false);
+  const [motd, setMotd] = useState("");
 
   const boxRef = useRef<HTMLDivElement>(null);
   const pendingScroll = useRef<number | null>(null);
@@ -83,13 +166,14 @@ export function SettingsModal({
     if (!aliveRef.current) return;
     const stype = m.server_type || "paper";
     const needVers = verTypeRef.current !== stype;
-    const [pr, jinfo, wl, vr] = await Promise.all([
+    const [pr, jinfo, wl, vr, ic] = await Promise.all([
       api.get<{ props: Record<string, string> }>(U("properties")),
       api.get<JavaInfo>("java").catch(() => null),
       api.get<{ names?: string[] }>(U("whitelist")).catch(() => ({ names: [] })),
       needVers
         ? api.get<{ versions: string[] }>("mcversions", { type: stype }).catch(() => null)
         : Promise.resolve(null),
+      api.get<ServerIcon>(U("icon")).catch(() => null),
     ]);
     if (!aliveRef.current) return;
     if (needVers) {
@@ -97,7 +181,13 @@ export function SettingsModal({
       if (vr) setVers(vr.versions || []);
     }
     setMeta(m);
-    setSd({ props: pr.props || {}, javaInfo: jinfo, wl: wl.names || [] });
+    setMotd(pr.props?.motd || "");
+    setSd({
+      props: pr.props || {},
+      javaInfo: jinfo,
+      wl: wl.names || [],
+      icon: ic && ic.exists && ic.data_url ? ic.data_url : "",
+    });
     setRefreshSeq((s) => s + 1);
   };
 
@@ -200,6 +290,44 @@ export function SettingsModal({
       toast(e.message, true);
     } finally {
       setExporting(false);
+    }
+  };
+
+  const uploadIcon = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 100 * 1024) {
+      toast(t("The server icon is too large (maximum 100 KB)."), true);
+      return;
+    }
+    setIconBusy(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(String(fr.result || ""));
+        fr.onerror = () => reject(new Error("read error"));
+        fr.readAsDataURL(file);
+      });
+      const b64 = dataUrl.split(",")[1] || "";
+      await api.post(U("icon"), { data_base64: b64 });
+      toast(t("Server icon updated. Restart the server to show it to players."));
+      await refreshSettings();
+    } catch (e: any) {
+      toast(e.message, true);
+    } finally {
+      setIconBusy(false);
+    }
+  };
+
+  const removeIcon = async () => {
+    setIconBusy(true);
+    try {
+      await api.del(U("icon"));
+      toast(t("Server icon removed."));
+      await refreshSettings();
+    } catch (e: any) {
+      toast(e.message, true);
+    } finally {
+      setIconBusy(false);
     }
   };
 
@@ -358,6 +486,34 @@ export function SettingsModal({
             </SRow>
             <SRow label={t("Mojang EULA")} desc={t("Required to start the server.")}>
               <Toggle checked={meta.eula} onChange={(v) => saveMeta({ eula: v })} />
+            </SRow>
+            <SRow
+              label={t("Server icon")}
+              desc={t("A 64×64 PNG image shown next to the server name in the multiplayer list. Maximum 100 KB.")}
+            >
+              <div className="iconprev">
+                {sd.icon ? <img src={sd.icon} alt="" /> : <Icon name="cube" size={24} />}
+              </div>
+              <label className={"filebtn" + (dis || iconBusy ? " off" : "")}>
+                <Icon name="upload" size={15} />
+                {iconBusy ? t("Uploading…") : t("Choose PNG")}
+                <input
+                  type="file"
+                  accept="image/png"
+                  style={{ display: "none" }}
+                  disabled={dis || iconBusy}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    uploadIcon(f);
+                  }}
+                />
+              </label>
+              {sd.icon ? (
+                <button disabled={dis || iconBusy} onClick={removeIcon}>
+                  {t("Remove icon")}
+                </button>
+              ) : null}
             </SRow>
             <SRow label={t("Server folder")} desc={meta.folder}>
               <button onClick={() => openFolder("server")}>
@@ -771,6 +927,23 @@ export function SettingsModal({
             >
               {numField("view-distance", 2, 32)}
             </SRow>
+            <SRow
+              label={t("World seed")}
+              desc={t(
+                "Seed used when the world is first created. Leave empty for a random world. Only letters, numbers, - and _ (up to 64 characters).",
+              )}
+            >
+              <input
+                key={"seed-" + refreshSeq}
+                defaultValue={P["level-seed"] || ""}
+                maxLength={64}
+                style={{ width: 220 }}
+                disabled={dis}
+                placeholder={t("Empty = random")}
+                onBlur={(e) => saveProp({ "level-seed": e.target.value })}
+                onKeyDown={onEnterBlur}
+              />
+            </SRow>
             {foot()}
           </>
         );
@@ -778,19 +951,22 @@ export function SettingsModal({
         return (
           <>
             <STitle>{t("Players")}</STitle>
-            <SRow label={t("Server message (MOTD)")} desc={t("Shown under the server name in the multiplayer list.")}>
+            <SRow label={t("Server message (MOTD)")} desc={t("Shown under the server name in the multiplayer list. Use colors with § or & codes, e.g. §aGreen §lBold.")}>
               <input
                 key={"motd-" + refreshSeq}
-                defaultValue={P.motd}
+                value={motd}
+                onChange={(e) => setMotd(e.target.value)}
                 maxLength={120}
                 style={{ width: 260 }}
                 disabled={dis}
                 onBlur={(e) => saveProp({ motd: e.target.value })}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") e.currentTarget.blur();
-                }}
+                onKeyDown={onEnterBlur}
               />
             </SRow>
+            <div className="motdrow">
+              <span className="small muted">{t("Preview")}:</span>
+              <MotdPreview text={motd} />
+            </div>
             <SRow label={t("Max players")} desc={t("How many players can be online at once.")}>
               {numField("max-players", 1, 1000)}
             </SRow>
