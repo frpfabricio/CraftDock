@@ -26,6 +26,8 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const exe = path.resolve(process.env.CRAFTDOCK_E2E_EXE || path.join(root, "release", "CraftDock.exe"));
 const keepTemp = process.env.CRAFTDOCK_E2E_KEEP === "1";
+// The version the app reports (same source as the in-app footer), so version bumps do not break the test.
+const appVersion = JSON.parse(fs.readFileSync(path.join(root, "src-tauri", "tauri.conf.json"), "utf8")).version;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -779,7 +781,7 @@ async function main() {
   check(!appNavEn.includes("General") && !appNavEn.includes("Network"), "app settings has no server pages");
   includes(
     await evaluate(`document.querySelector(".mnav-foot").textContent`),
-    "CraftDock 1.1.0",
+    `CraftDock ${appVersion}`,
     "app settings footer version",
   );
   eq(await evaluate(`document.querySelector(".mcontent select").value`), "en", "language select initial value");
@@ -824,7 +826,7 @@ async function main() {
   // Updates, license and privacy page (no network call: just presence of the page content).
   await clickByText(".mnav .item", "Updates", "open Updates page");
   await waitText(".mcontent", "Current version", "Updates current version row");
-  await waitText(".mcontent", "CraftDock 1.1.0", "Updates shows app version");
+  await waitText(".mcontent", `CraftDock ${appVersion}`, "Updates shows app version");
   const updText = await evaluate(`document.querySelector(".mcontent").textContent`);
   includes(updText, "Check for updates", "Updates check button");
   includes(updText, "Legal and privacy", "Updates legal section");
