@@ -779,7 +779,7 @@ async function main() {
   check(!appNavEn.includes("General") && !appNavEn.includes("Network"), "app settings has no server pages");
   includes(
     await evaluate(`document.querySelector(".mnav-foot").textContent`),
-    "CraftDock 1.0.0",
+    "CraftDock 1.1.0",
     "app settings footer version",
   );
   eq(await evaluate(`document.querySelector(".mcontent select").value`), "en", "language select initial value");
@@ -824,7 +824,7 @@ async function main() {
   // Updates, license and privacy page (no network call: just presence of the page content).
   await clickByText(".mnav .item", "Updates", "open Updates page");
   await waitText(".mcontent", "Current version", "Updates current version row");
-  await waitText(".mcontent", "CraftDock 1.0.0", "Updates shows app version");
+  await waitText(".mcontent", "CraftDock 1.1.0", "Updates shows app version");
   const updText = await evaluate(`document.querySelector(".mcontent").textContent`);
   includes(updText, "Check for updates", "Updates check button");
   includes(updText, "Legal and privacy", "Updates legal section");
