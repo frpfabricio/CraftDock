@@ -5,6 +5,12 @@ All notable changes to CraftDock are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-19
+
+### Added
+
+- Optional Discord Rich Presence (**App settings → Discord**, off by default): shows how many servers are running and how many players are online through the local Discord app. Only generic counts are shared; server names, player names, IPs and paths never are.
+
 ## [1.1.0] - 2026-12-19
 
 ### Added
@@ -28,7 +34,6 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
-- Optional Discord Rich Presence (**App settings → Discord**, off by default): shows how many servers are running and how many players are online through the local Discord app. Only generic counts are shared; server names, player names, IPs and paths never are.
 - Application updater (**App settings → Updates**): checks GitHub Releases for signed updates, shows release notes and download progress, verifies the update signature and installs/restarts.
 - Legal and privacy pages: MIT `LICENSE`, `PRIVACY.md`, `THIRD-PARTY-NOTICES.md`, in-app license/privacy/notices links and Minecraft trademark disclaimers.
 - Onboarding checklist on the home screen when no servers exist: Java status and setup shortcut, default memory summary, and create/import actions.
