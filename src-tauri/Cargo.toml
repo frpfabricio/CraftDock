@@ -41,7 +41,7 @@ url = "2"
 percent-encoding = "2"
 which = "7"
 open = "5"
-gethostname = "0.5"
+gethostname = "1.1"
 tar = { version = "0.4", default-features = false }
 discord-rich-presence = "1"
 
