@@ -53,26 +53,26 @@ This guide describes how to publish a new version. Code signing (Authenticode) i
 
    `tauri.release.conf.json` enables `createUpdaterArtifacts`. The normal build leaves it disabled so contributors can build without the private key.
 
-5. Commit, push and wait for the `Build Windows installer` CI workflow to pass.
-6. Create and push a tag: `git tag v1.0.0 && git push origin v1.0.0` (or run the **Release** workflow from the Actions tab with the tag name as input).
+5. Commit and push the version bump, then wait for the `Build Windows installer` CI workflow to pass.
+6. Merge the version bump PR into `main`. The **Release after version bump merge** workflow creates the `vX.Y.Z` tag from the merged commit and dispatches **Release Windows installer** automatically. If that version tag already exists, the automatic release is skipped. To run a release manually, create and push the matching tag or dispatch **Release Windows installer** with an existing tag.
 
 ## 3. What the release workflow publishes
 
-`.github/workflows/release.yml` runs on tags `v*`:
+`.github/workflows/release.yml` runs on tags `v*` and can also be started manually with an existing tag:
 
 - Runs formatting, clippy, backend tests and builds the frontend (through `npm run tauri build`).
 - Builds the NSIS installer with updater artifacts enabled, signing with `TAURI_SIGNING_PRIVATE_KEY`.
 - Runs the end-to-end smoke test against the built executable.
 - Generates `latest.json`, `SHA256SUMS.txt` and the SBOM (`craftdock.spdx.json`).
 - Attests build provenance for the installer and portable ZIP.
-- Creates or updates a **draft** GitHub Release for the tag and uploads:
+- Creates or updates a **published** GitHub Release for the tag and uploads:
   - `CraftDock_<version>_x64-setup.exe` (installer)
   - `CraftDock_<version>_x64-setup.exe.sig` (updater signature)
   - `CraftDock_<version>_x64-portable.zip` (`CraftDock.exe` + `WebView2Loader.dll`)
   - `latest.json` (Tauri updater manifest used by installed apps)
   - `SHA256SUMS.txt` (checksums of the release files)
   - `craftdock.spdx.json` (SBOM)
-- Publish the draft only after completing the manual verification checklist below. Installed apps only see a new version after the release is published (non-draft, non-prerelease).
+- The release is published automatically after the build succeeds. Installed apps can see it immediately (non-draft, non-prerelease); complete the clean-VM verification below before merging a version bump if you require manual release approval.
 
 The in-app updater endpoint points to `https://github.com/frpfabricio/CraftDock/releases/latest/download/latest.json`, so the latest non-draft, non-prerelease GitHub Release must always contain `latest.json`, the installer and its `.sig`.
 

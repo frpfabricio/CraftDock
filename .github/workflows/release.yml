@@ -9,11 +9,8 @@ on:
         description: "Release tag (for example v1.0.0); must match the version in src-tauri/tauri.conf.json"
         required: true
         type: string
-
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
+  contents: read
 
 concurrency:
   group: release-${{ github.event.inputs.tag || github.ref_name }}
@@ -22,6 +19,10 @@ concurrency:
 jobs:
   release:
     runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     env:
       RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
@@ -201,14 +202,12 @@ jobs:
         with:
           subject-path: dist-release/CraftDock_*_x64-portable.zip
 
-      # Draft release: review the files and run the clean-VM checklist from docs/RELEASE.md,
-      # then publish it. Installed apps only see the update after the release is published.
-      - name: Create or update draft GitHub Release
+      - name: Create or update published GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
           name: CraftDock ${{ env.TAG }}
-          draft: true
+          draft: false
           prerelease: false
           generate_release_notes: true
           fail_on_unmatched_files: true

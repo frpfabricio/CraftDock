@@ -1,0 +1,55 @@
+name: Release after version bump merge
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  tag-and-dispatch:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+      - name: Tag the merged app version and start its release build
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs");
+            const version = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8")).version;
+            const tag = `v${version}`;
+            const sha = context.payload.pull_request.merge_commit_sha;
+            const params = { owner: context.repo.owner, repo: context.repo.repo };
+
+            let existing;
+            try {
+              existing = await github.rest.git.getRef({ ...params, ref: `tags/${tag}` });
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+
+            if (existing) {
+              const reason = existing.data.object.sha === sha
+                ? "the tag already exists; use the manual workflow dispatch to retry a failed release"
+                : `the tag points to ${existing.data.object.sha}, not this merge`;
+              core.notice(`${tag} already exists; skipping automatic release because ${reason}.`);
+              return;
+            }
+
+            await github.rest.git.createRef({ ...params, ref: `refs/tags/${tag}`, sha });
+            await github.rest.actions.createWorkflowDispatch({
+              ...params,
+              workflow_id: "release.yml",
+              ref: tag,
+              inputs: { tag },
+            });
+            core.notice(`Dispatched the signed release workflow for ${tag}.`);
