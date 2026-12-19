@@ -28,7 +28,7 @@ use crate::util::now_unix_f64;
 /// art asset named `craftdock` and paste the Application ID here. While this is empty (and the
 /// `CRAFTDOCK_DISCORD_APP_ID` environment variable is not set) the feature reports itself as
 /// unavailable and the settings toggle is disabled.
-pub const DISCORD_APP_ID: &str = "";
+pub const DISCORD_APP_ID: &str = "1583921248440684656";
 
 /// Name of the art asset (uploaded in the Discord developer portal) shown as the large image.
 const LARGE_IMAGE_KEY: &str = "craftdock";
