@@ -23,7 +23,9 @@ export function AppSettingsModal({
   const { busy: installBusy, run: runInstall } = useRun();
 
   const [page, setPage] = useState(
-    ["language", "behavior", "java", "updates", "diagnostics"].includes(initialPage) ? initialPage : "language",
+    ["language", "behavior", "discord", "java", "updates", "diagnostics"].includes(initialPage)
+      ? initialPage
+      : "language",
   );
   const [ji, setJi] = useState<JavaInfo | null>(null);
   const [cfg, setCfg] = useState<AppConfig | null>(null);
@@ -54,6 +56,7 @@ export function AppSettingsModal({
       [
         ["language", t("Language"), "globe"],
         ["behavior", t("Notifications and tray"), "sliders"],
+        ["discord", t("Discord"), "users"],
       ],
     ],
     [
@@ -393,6 +396,39 @@ export function AppSettingsModal({
           </SRow>
           <p className="muted small" style={{ marginTop: 14 }}>
             {t("When a server is running, closing the window still asks before stopping it.")}
+          </p>
+        </>
+      );
+    }
+    if (page === "discord") {
+      const available = cfg?.discord_presence_available ?? true;
+      return (
+        <>
+          <STitle>{t("Discord")}</STitle>
+          <p className="muted small" style={{ margin: "4px 0 0" }}>
+            {t("Show what CraftDock is doing as your Discord status.")}
+          </p>
+          <SRow
+            label={t("Discord Rich Presence")}
+            desc={t(
+              "Shows how many servers are running and how many players are online on your Discord profile while the Discord app is open. Off by default.",
+            )}
+          >
+            <Toggle
+              checked={cfg?.discord_presence ?? false}
+              disabled={!cfg || javaBusy || !available}
+              onChange={(v) => saveConfigField({ discord_presence: v })}
+            />
+          </SRow>
+          {!available && (
+            <p className="muted small" style={{ marginTop: 14 }}>
+              {t("This build of CraftDock has no Discord application configured, so Rich Presence is unavailable.")}
+            </p>
+          )}
+          <p className="muted small" style={{ marginTop: 14 }}>
+            {t(
+              "Only the number of running servers and online players is shared. Server names, player names, IP addresses and file paths are never sent. CraftDock talks to the Discord app on this PC, which then shows the status.",
+            )}
           </p>
         </>
       );

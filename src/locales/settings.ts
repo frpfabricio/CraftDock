@@ -275,6 +275,14 @@ export const settings = {
   "When no server is running, closing the window hides CraftDock to the system tray instead of quitting. Click the tray icon to open it again.": "Quando nenhum servidor está em execução, fechar a janela esconde o CraftDock na bandeja do sistema em vez de encerrar. Clique no ícone da bandeja para abri-lo novamente.",
   "When a server is running, closing the window still asks before stopping it.": "Quando um servidor está em execução, fechar a janela ainda pergunta antes de pará-lo.",
 
+  // Discord Rich Presence (app settings)
+  "Discord": "Discord",
+  "Show what CraftDock is doing as your Discord status.": "Mostra o que o CraftDock está fazendo como seu status no Discord.",
+  "Discord Rich Presence": "Discord Rich Presence",
+  "Shows how many servers are running and how many players are online on your Discord profile while the Discord app is open. Off by default.": "Mostra no seu perfil do Discord quantos servidores estão em execução e quantos jogadores estão online enquanto o app do Discord estiver aberto. Desativado por padrão.",
+  "This build of CraftDock has no Discord application configured, so Rich Presence is unavailable.": "Esta versão do CraftDock não tem um aplicativo do Discord configurado, então o Rich Presence não está disponível.",
+  "Only the number of running servers and online players is shared. Server names, player names, IP addresses and file paths are never sent. CraftDock talks to the Discord app on this PC, which then shows the status.": "Apenas o número de servidores em execução e de jogadores online é compartilhado. Nomes de servidores, nomes de jogadores, endereços IP e caminhos de arquivos nunca são enviados. O CraftDock conversa com o app do Discord neste PC, que então mostra o status.",
+
   // server customization (server settings)
   "The server icon is too large (maximum 100 KB).": "O ícone do servidor é muito grande (máximo 100 KB).",
   "Server icon updated. Restart the server to show it to players.": "Ícone do servidor atualizado. Reinicie o servidor para mostrá-lo aos jogadores.",

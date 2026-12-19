@@ -58,6 +58,8 @@ pub struct Core {
     pub diagnoses: Mutex<HashMap<String, Value>>,
     /// Tauri handle used for system tray / Windows notifications (None in tests).
     pub app_handle: Mutex<Option<tauri::AppHandle>>,
+    /// Optional Discord Rich Presence worker (see `presence.rs`).
+    pub presence: Mutex<crate::presence::PresenceManager>,
     pub shutting_down: std::sync::atomic::AtomicBool,
     /// Serializes writes to the application diagnostic log.
     diag_lock: Mutex<()>,
@@ -89,6 +91,7 @@ impl Core {
             mon: Mutex::new(crate::monitor::MonState::default()),
             diagnoses: Mutex::new(HashMap::new()),
             app_handle: Mutex::new(None),
+            presence: Mutex::new(crate::presence::PresenceManager::new()),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             diag_lock: Mutex::new(()),
             self_ref: OnceLock::new(),
