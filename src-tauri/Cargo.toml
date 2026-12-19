@@ -43,6 +43,7 @@ which = "7"
 open = "5"
 gethostname = "0.5"
 tar = { version = "0.4", default-features = false }
+discord-rich-presence = "1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

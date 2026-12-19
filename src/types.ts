@@ -114,6 +114,9 @@ export interface AppConfig {
   language: string;
   notifications: boolean;
   close_to_tray: boolean;
+  discord_presence: boolean;
+  /** False when this build has no Discord application ID, so the toggle cannot do anything. */
+  discord_presence_available: boolean;
 }
 
 export interface ServerIcon {

@@ -17,6 +17,7 @@ mod paper;
 mod paths;
 mod players;
 mod plugins;
+mod presence;
 mod proc;
 mod server;
 mod servertypes;
@@ -160,6 +161,8 @@ impl Core {
                     "language": lang,
                     "notifications": cfg.notifications,
                     "close_to_tray": cfg.close_to_tray,
+                    "discord_presence": cfg.discord_presence,
+                    "discord_presence_available": presence::app_id().is_some(),
                 }));
             }
             if method == "PUT" || method == "POST" {
@@ -185,13 +188,23 @@ impl Core {
                         return Err(ApiError::new("Invalid value for close_to_tray."));
                     }
                 }
+                if let Some(v) = body_ref.get("discord_presence") {
+                    if let Some(b) = v.as_bool() {
+                        cfg.discord_presence = b;
+                    } else {
+                        return Err(ApiError::new("Invalid value for discord_presence."));
+                    }
+                }
                 config::write_config(&self.paths, &cfg)?;
                 self.diag(&format!("Config updated (language: {})", cfg.language));
+                // Apply the Discord setting right away instead of waiting for the next tick.
+                self.presence_tick();
                 return Ok(json!({
                     "ok": true,
                     "language": cfg.language,
                     "notifications": cfg.notifications,
                     "close_to_tray": cfg.close_to_tray,
+                    "discord_presence": cfg.discord_presence,
                 }));
             }
         }
@@ -912,6 +925,7 @@ pub fn run() {
     app.run(move |app_handle, event| {
         if let RunEvent::Exit = event {
             let core = app_handle.state::<Arc<Core>>().inner().clone();
+            core.presence_shutdown();
             core.shutdown_all();
         }
     });

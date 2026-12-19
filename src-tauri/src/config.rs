@@ -40,6 +40,10 @@ pub struct Config {
     /// Closing the window hides CraftDock to the system tray instead of quitting.
     #[serde(default = "default_true")]
     pub close_to_tray: bool,
+    /// Show a generic "N servers running" status on Discord (needs the Discord app running).
+    /// Off by default; see `presence.rs`.
+    #[serde(default)]
+    pub discord_presence: bool,
     #[serde(flatten, default)]
     pub extra: Map<String, Value>,
 }
@@ -53,6 +57,7 @@ impl Default for Config {
             language: String::new(),
             notifications: true,
             close_to_tray: true,
+            discord_presence: false,
             extra: Map::new(),
         }
     }

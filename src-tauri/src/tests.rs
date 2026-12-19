@@ -4285,3 +4285,290 @@ fn diagnostics_and_config_language() {
     core.recover_interrupted_restore();
     assert!(!imp.exists());
 }
+
+// ---------------------------------------------------------------------------------------------
+// Discord Rich Presence
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn discord_presence_summary_is_generic() {
+    use crate::presence::{summarize, ServerSnapshot};
+    let snap = |ready: bool, players: usize, started: f64| ServerSnapshot {
+        ready,
+        players,
+        started,
+    };
+
+    let idle = summarize(&[], 5_000);
+    assert_eq!(idle.details, "Managing Minecraft servers");
+    assert_eq!(idle.state, "No servers running");
+    assert_eq!(idle.started_ms, 5_000);
+
+    let starting = summarize(&[snap(false, 0, 100.0)], 5_000);
+    assert_eq!(starting.details, "Starting 1 server");
+    assert_eq!(starting.state, "No players online");
+    assert_eq!(starting.started_ms, 100_000);
+
+    // Singular/plural, player totals across servers, and the timer follows the oldest server.
+    let one = summarize(&[snap(true, 1, 300.0)], 5_000);
+    assert_eq!(one.details, "1 server running");
+    assert_eq!(one.state, "1 player online");
+    let many = summarize(
+        &[
+            snap(true, 2, 300.0),
+            snap(true, 3, 200.5),
+            snap(false, 0, 400.0),
+        ],
+        5_000,
+    );
+    assert_eq!(many.details, "2 servers running");
+    assert_eq!(many.state, "5 players online");
+    assert_eq!(many.started_ms, 200_500);
+
+    // A bogus start time falls back to the app start instead of showing a nonsense timer.
+    assert_eq!(summarize(&[snap(true, 0, 0.0)], 5_000).started_ms, 5_000);
+}
+
+#[test]
+fn discord_presence_app_id_validation() {
+    use crate::presence::is_valid_app_id;
+    assert!(is_valid_app_id("123456789012345678"));
+    assert!(!is_valid_app_id(""));
+    assert!(!is_valid_app_id("12345"));
+    assert!(!is_valid_app_id("12345678901234567x"));
+    assert!(!is_valid_app_id("1234567890123456789012345"));
+    assert!(!is_valid_app_id(" 123456789012345678"));
+}
+
+#[derive(Default)]
+struct FakeDiscord {
+    events: Mutex<Vec<String>>,
+    logs: Mutex<Vec<String>>,
+    fail_connect: std::sync::atomic::AtomicBool,
+    fail_set: std::sync::atomic::AtomicBool,
+}
+
+impl FakeDiscord {
+    fn events(&self) -> Vec<String> {
+        self.events.lock().unwrap().clone()
+    }
+    fn count(&self, prefix: &str) -> usize {
+        self.events()
+            .iter()
+            .filter(|e| e.starts_with(prefix))
+            .count()
+    }
+}
+
+struct FakeRpc(Arc<FakeDiscord>);
+
+impl crate::presence::Rpc for FakeRpc {
+    fn connect(&mut self) -> Result<(), String> {
+        self.0.events.lock().unwrap().push("connect".into());
+        if self.0.fail_connect.load(Ordering::SeqCst) {
+            Err("no pipe".into())
+        } else {
+            Ok(())
+        }
+    }
+    fn set(&mut self, info: &crate::presence::PresenceInfo) -> Result<(), String> {
+        if self.0.fail_set.load(Ordering::SeqCst) {
+            return Err("broken pipe".into());
+        }
+        self.0
+            .events
+            .lock()
+            .unwrap()
+            .push(format!("set:{}|{}", info.details, info.state));
+        Ok(())
+    }
+    fn clear(&mut self) {
+        self.0.events.lock().unwrap().push("clear".into());
+    }
+    fn close(&mut self) {
+        self.0.events.lock().unwrap().push("close".into());
+    }
+}
+
+fn fake_driver(fake: &Arc<FakeDiscord>) -> crate::presence::Driver {
+    let make_fake = fake.clone();
+    let log_fake = fake.clone();
+    crate::presence::Driver::new(
+        Box::new(move || Box::new(FakeRpc(make_fake.clone()))),
+        Box::new(move |m| log_fake.logs.lock().unwrap().push(m.to_string())),
+    )
+}
+
+fn info(details: &str, state: &str) -> crate::presence::PresenceInfo {
+    crate::presence::PresenceInfo {
+        details: details.into(),
+        state: state.into(),
+        started_ms: 1,
+    }
+}
+
+#[test]
+fn discord_presence_driver_backs_off_when_discord_is_not_running() {
+    let fake = Arc::new(FakeDiscord::default());
+    fake.fail_connect.store(true, Ordering::SeqCst);
+    let mut d = fake_driver(&fake);
+    let a = info("1 server running", "No players online");
+    let t0 = Instant::now();
+
+    d.step(Some(&a), t0);
+    assert_eq!(fake.count("connect"), 1);
+    // Retries are spaced out, and the failure is only logged once.
+    d.step(Some(&a), t0 + Duration::from_secs(10));
+    assert_eq!(fake.count("connect"), 1);
+    d.step(Some(&a), t0 + Duration::from_secs(31));
+    assert_eq!(fake.count("connect"), 2);
+    assert_eq!(fake.logs.lock().unwrap().len(), 1);
+    assert_eq!(fake.count("set"), 0);
+
+    // Once Discord is up the status appears on the next attempt.
+    fake.fail_connect.store(false, Ordering::SeqCst);
+    d.step(Some(&a), t0 + Duration::from_secs(62));
+    assert_eq!(fake.count("connect"), 3);
+    assert_eq!(fake.count("set"), 1);
+}
+
+#[test]
+fn discord_presence_driver_throttles_and_deduplicates_updates() {
+    let fake = Arc::new(FakeDiscord::default());
+    let mut d = fake_driver(&fake);
+    let a = info("1 server running", "No players online");
+    let b = info("1 server running", "1 player online");
+    let t0 = Instant::now();
+
+    d.step(Some(&a), t0);
+    assert_eq!(fake.count("set"), 1);
+    // Same status again: nothing is sent.
+    d.step(Some(&a), t0 + Duration::from_secs(5));
+    assert_eq!(fake.count("set"), 1);
+    // A change inside the minimum gap is held back, then sent once the gap has passed.
+    d.step(Some(&b), t0 + Duration::from_secs(6));
+    assert_eq!(fake.count("set"), 1);
+    d.step(Some(&b), t0 + Duration::from_secs(16));
+    assert_eq!(fake.count("set"), 2);
+    assert_eq!(
+        fake.events().last().unwrap(),
+        "set:1 server running|1 player online"
+    );
+    // Only one connection was ever made.
+    assert_eq!(fake.count("connect"), 1);
+}
+
+#[test]
+fn discord_presence_driver_reconnects_after_a_lost_connection() {
+    let fake = Arc::new(FakeDiscord::default());
+    let mut d = fake_driver(&fake);
+    let a = info("1 server running", "No players online");
+    let b = info("1 server running", "2 players online");
+    let t0 = Instant::now();
+
+    d.step(Some(&a), t0);
+    fake.fail_set.store(true, Ordering::SeqCst);
+    d.step(Some(&b), t0 + Duration::from_secs(20));
+    assert_eq!(fake.logs.lock().unwrap().len(), 2); // connected + lost
+                                                    // It does not hammer Discord: no new connection inside the backoff window.
+    fake.fail_set.store(false, Ordering::SeqCst);
+    d.step(Some(&b), t0 + Duration::from_secs(30));
+    assert_eq!(fake.count("connect"), 1);
+    d.step(Some(&b), t0 + Duration::from_secs(51));
+    assert_eq!(fake.count("connect"), 2);
+    assert_eq!(
+        fake.events().last().unwrap(),
+        "set:1 server running|2 players online"
+    );
+}
+
+#[test]
+fn discord_presence_driver_clears_when_turned_off() {
+    let fake = Arc::new(FakeDiscord::default());
+    let mut d = fake_driver(&fake);
+    let a = info("1 server running", "No players online");
+    let t0 = Instant::now();
+
+    d.step(Some(&a), t0);
+    d.step(None, t0 + Duration::from_secs(1));
+    assert_eq!(fake.count("clear"), 1);
+    assert_eq!(fake.count("close"), 1);
+    // Staying off does nothing more.
+    d.step(None, t0 + Duration::from_secs(2));
+    assert_eq!(fake.count("clear"), 1);
+    // Turning it back on connects immediately, without waiting out any backoff.
+    d.step(Some(&a), t0 + Duration::from_secs(3));
+    assert_eq!(fake.count("connect"), 2);
+    assert_eq!(fake.count("set"), 2);
+}
+
+#[test]
+fn discord_presence_setting_is_opt_in() {
+    let (env, _t) = Env::mock("discord_cfg");
+    let core = &env.core;
+
+    // Off by default, and the UI is told whether this build can show a status at all.
+    let c = ok(core, "GET", &["config"], &[], None);
+    assert_eq!(c["discord_presence"], json!(false));
+    assert_eq!(
+        c["discord_presence_available"],
+        json!(crate::presence::app_id().is_some())
+    );
+
+    // A config.json written by an older version (no such field) still loads, with it off.
+    fs::create_dir_all(&core.paths.home).unwrap();
+    fs::write(
+        core.paths.home.join("config.json"),
+        r#"{"language":"en","notifications":false}"#,
+    )
+    .unwrap();
+    let c = ok(core, "GET", &["config"], &[], None);
+    assert_eq!(c["discord_presence"], json!(false));
+    assert_eq!(c["notifications"], json!(false));
+
+    let r = ok(
+        core,
+        "PUT",
+        &["config"],
+        &[],
+        Some(json!({"discord_presence": true})),
+    );
+    assert_eq!(r["discord_presence"], json!(true));
+    let c = ok(core, "GET", &["config"], &[], None);
+    assert_eq!(c["discord_presence"], json!(true));
+    assert_eq!(
+        c["notifications"],
+        json!(false),
+        "other settings are untouched"
+    );
+    let raw: Value =
+        serde_json::from_str(&fs::read_to_string(core.paths.home.join("config.json")).unwrap())
+            .unwrap();
+    assert_eq!(raw["discord_presence"], json!(true));
+
+    let e = bad(
+        core,
+        "PUT",
+        &["config"],
+        &[],
+        Some(json!({"discord_presence": "yes"})),
+    );
+    assert_eq!(e.message, "Invalid value for discord_presence.");
+    let c = ok(core, "GET", &["config"], &[], None);
+    assert_eq!(
+        c["discord_presence"],
+        json!(true),
+        "a rejected value changes nothing"
+    );
+
+    ok(
+        core,
+        "PUT",
+        &["config"],
+        &[],
+        Some(json!({"discord_presence": false})),
+    );
+    let c = ok(core, "GET", &["config"], &[], None);
+    assert_eq!(c["discord_presence"], json!(false));
+    core.presence_shutdown();
+}

@@ -49,6 +49,7 @@ Requirements: Windows 10 or 11 (64-bit), WebView2 runtime (preinstalled on curre
 - **Crash diagnosis and updates**: when a server exits unexpectedly, CraftDock reads the log/crash report, shows a plain-language diagnosis with the likely culprit and advice (and can send a Windows notification), and can check/download the latest build of the server software with a backup first. The Content tab also has a mod/plugin check for common problems (wrong loader, missing dependencies, client-only mods, duplicates).
 - **Diagnostics**: built-in recent activity/error log viewer (App settings → Diagnostics) with **Copy diagnostics** (app version, Java info, log path and recent lines) and a button to open the logs folder, handy when asking for help. Nothing is uploaded automatically.
 - **Tray and notifications**: optional Windows notifications and close-to-tray behavior (when no server is running) can be toggled in **App settings → Notifications and tray**.
+- **Discord Rich Presence** (optional, off by default): **App settings → Discord** shows how many servers are running and how many players are online on your Discord profile. It only uses the Discord app already open on your PC and never shares server names, player names, IP addresses or paths.
 - **Explicit EULA**: creating a server requires ticking the Mojang EULA checkbox yourself; CraftDock never includes Minecraft files and only downloads from official sources.
 - **Monitoring and safety**: live RAM/CPU stats and optional Windows notifications (server ready, crash diagnosis, scheduled actions), orphan Java process detection with force stop, single-instance app, path traversal/SSRF/size guards on downloads, uploads and ZIP extraction.
 
@@ -189,6 +190,7 @@ src-tauri/                Rust backend
   src/net.rs              HTTP transport with SSRF / redirect / size guards and checksum verification
   src/proc.rs             child process handling and log capture
   src/monitor.rs          background scheduler/monitor (auto-backup, restarts/stops, crash detection, notifications)
+  src/presence.rs         optional Discord Rich Presence (own worker thread, generic status only)
   src/crash.rs            crash diagnosis from latest.log and crash reports
   src/update_assist.rs    checks and installs newer server software builds
   src/dashboard.rs        all-servers overview and player statistics from world saves

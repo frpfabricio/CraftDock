@@ -214,6 +214,7 @@ impl Core {
         if self.shutting_down.load(Ordering::SeqCst) {
             return;
         }
+        self.presence_tick();
         let Ok(rd) = fs::read_dir(&self.paths.data) else {
             return;
         };
