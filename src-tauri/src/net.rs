@@ -18,6 +18,15 @@ pub trait Transport: Send + Sync {
     fn get_bytes(&self, url: &str, timeout_secs: u64) -> ApiResult<Vec<u8>>;
     fn get_text(&self, url: &str, timeout_secs: u64) -> ApiResult<String>;
     fn get_json(&self, url: &str, timeout_secs: u64) -> ApiResult<Value>;
+    /// POSTs a JSON body and parses a JSON response. Optional so lightweight test transports
+    /// only need to implement it when a feature uses it.
+    fn post_json(&self, url: &str, body: &Value, timeout_secs: u64) -> ApiResult<Value> {
+        let _ = (body, timeout_secs);
+        Err(ApiError::upstream(
+            format!("POST is not supported while accessing {url}"),
+            0,
+        ))
+    }
     fn download(
         &self,
         url: &str,
@@ -333,6 +342,49 @@ impl Transport for HttpTransport {
     fn get_json(&self, url: &str, timeout_secs: u64) -> ApiResult<Value> {
         let data = self.get_bytes(url, timeout_secs)?;
         serde_json::from_slice(&data)
+            .map_err(|_| ApiError::internal("Invalid response from the remote server."))
+    }
+
+    fn post_json(&self, url: &str, body: &Value, timeout_secs: u64) -> ApiResult<Value> {
+        validate_remote_url(url)?;
+        let resp = self
+            .client
+            .post(url)
+            .timeout(Duration::from_secs(timeout_secs))
+            .header(reqwest::header::ACCEPT, "application/json")
+            .json(body)
+            .send()
+            .map_err(|e| map_reqwest_error(e, url))?;
+        let status = resp.status();
+        if status.is_redirection() {
+            return Err(ApiError::new(
+                "Redirect blocked: only public HTTPS addresses are allowed.",
+            ));
+        }
+        if !status.is_success() || status == reqwest::StatusCode::NO_CONTENT {
+            return Err(ApiError::upstream(
+                format!(
+                    "Network error ({}) while accessing {}",
+                    status.as_u16(),
+                    url
+                ),
+                status.as_u16(),
+            ));
+        }
+        if let Some(len) = resp.content_length() {
+            if len > MAX_HTTP_JSON_BYTES as u64 {
+                return Err(ApiError::new("Remote response too large."));
+            }
+        }
+        let mut buf = Vec::new();
+        let mut handle = resp.take((MAX_HTTP_JSON_BYTES as u64).saturating_add(1));
+        handle
+            .read_to_end(&mut buf)
+            .map_err(|e| ApiError::upstream(format!("No internet connection: {e}"), 0))?;
+        if buf.len() > MAX_HTTP_JSON_BYTES {
+            return Err(ApiError::new("Remote response too large."));
+        }
+        serde_json::from_slice(&buf)
             .map_err(|_| ApiError::internal("Invalid response from the remote server."))
     }
 

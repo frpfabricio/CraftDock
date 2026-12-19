@@ -5,9 +5,9 @@ import { DiagnosticsPanel } from "./DiagnosticsPanel";
 import { Icon } from "./icons";
 import { useI18n, type Lang } from "./i18n";
 import { detectJava, JavaFlagsEditor, JavaPathField, MemorySlider, ramMax, snapRam } from "./JavaMemory";
-import type { JavaInfo } from "./types";
+import type { AppConfig, JavaInfo } from "./types";
 import { UpdatesPanel } from "./UpdatesPanel";
-import { Modal, Nav, SRow, STitle, useRun, useToast, type NavGroups } from "./ui";
+import { Modal, Nav, SRow, STitle, Toggle, useRun, useToast, type NavGroups } from "./ui";
 import { fmtSize } from "./utils";
 
 export function AppSettingsModal({
@@ -23,9 +23,11 @@ export function AppSettingsModal({
   const { busy: installBusy, run: runInstall } = useRun();
 
   const [page, setPage] = useState(
-    ["language", "java", "updates", "diagnostics"].includes(initialPage) ? initialPage : "language",
+    ["language", "behavior", "java", "updates", "diagnostics"].includes(initialPage) ? initialPage : "language",
   );
   const [ji, setJi] = useState<JavaInfo | null>(null);
+  const [cfg, setCfg] = useState<AppConfig | null>(null);
+  const [installingMajor, setInstallingMajor] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [javaPath, setJavaPath] = useState("");
   const [jvmFlags, setJvmFlags] = useState("");
@@ -49,7 +51,10 @@ export function AppSettingsModal({
   const nav: NavGroups = [
     [
       t("Interface"),
-      [["language", t("Language"), "globe"]],
+      [
+        ["language", t("Language"), "globe"],
+        ["behavior", t("Notifications and tray"), "sliders"],
+      ],
     ],
     [
       t("System"),
@@ -73,9 +78,19 @@ export function AppSettingsModal({
     }
   };
 
+  const loadConfig = async () => {
+    try {
+      const c = await api.get<AppConfig>("config");
+      if (aliveRef.current) setCfg(c);
+    } catch {
+      /* optional settings */
+    }
+  };
+
   useEffect(() => {
     aliveRef.current = true;
     loadJava();
+    loadConfig();
     return () => {
       aliveRef.current = false;
     };
@@ -106,12 +121,20 @@ export function AppSettingsModal({
     return r;
   };
 
-  const installJava = async () => {
+  const installJava = async (major: number) => {
+    setInstallingMajor(major);
     const r = await runInstall(
-      () => api.post<{ msg?: string }>("java/install"),
-      (res) => res?.msg || t("Java 21 installed."),
+      () => api.post<{ msg?: string }>("java/install", { major }),
+      (res) => res?.msg || t("Java {major} installed.", { major }),
     );
+    setInstallingMajor(null);
     if (r) await loadJava();
+    return r;
+  };
+
+  const saveConfigField = async (body: Record<string, unknown>) => {
+    const r = await runJava(() => api.put("config", body), t("Saved"));
+    if (r) await loadConfig();
     return r;
   };
 
@@ -217,7 +240,7 @@ export function AppSettingsModal({
           desc={
             ji.effective_path
               ? ji.effective_path
-              : t("No Java was found yet. Download the portable Java 21 below or set a custom path.")
+              : t("No Java was found yet. Download the portable Java 8, 17 or 21 below or set a custom path.")
           }
         >
           <span className={"pill" + (ji.effective_path ? " good" : " bad")}>
@@ -228,40 +251,50 @@ export function AppSettingsModal({
                 : t("Not found")}
           </span>
         </SRow>
-        <SRow
-          label={t("Portable Java 21 (Temurin)")}
-          desc={
-            ji.managed_installed
-              ? t(
-                  "Installed in CraftDock's data folder{ver}. Works without installing Java system-wide and needs no admin rights.",
-                  { ver: ji.managed_version ? " (" + ji.managed_version + ")" : "" },
-                )
-              : t(
-                  "Downloads Eclipse Temurin 21 (64-bit) into CraftDock's data folder and verifies its SHA-256 checksum. {extra}",
-                  {
-                    extra: ji.free
-                      ? t("About {size} free on this drive.", { size: fmtSize(ji.free) })
-                      : t("About 200 MB download."),
-                  },
-                )
-          }
-        >
-          {ji.managed_installed ? (
-            <span className="pill good">
-              <Icon name="check" size={14} />
-              {t("Installed")}
-            </span>
-          ) : (
-            <button className="primary" disabled={installBusy} onClick={installJava}>
-              <Icon
-                name={installBusy ? "refresh" : "download"}
-                size={16}
-                className={installBusy ? "spin" : undefined}
-              />
-              {installBusy ? t("Downloading…") : t("Download Java 21")}
-            </button>
-          )}
-        </SRow>
+        {(
+          [
+            [8, t("up to Minecraft 1.16.5")],
+            [17, t("Minecraft 1.17 to 1.20.4")],
+            [21, t("Minecraft 1.20.5 and newer")],
+          ] as [number, string][]
+        ).map(([major, need]) => {
+          const info = ji.managed_majors?.[String(major)];
+          const installed = !!info?.installed;
+          const busyThis = installingMajor === major;
+          return (
+            <SRow
+              key={major}
+              label={t("Portable Java {major} (Temurin)", { major })}
+              desc={
+                installed
+                  ? t(
+                      "Installed in CraftDock's data folder{ver}. Used automatically by {need}. No admin rights needed.",
+                      { ver: info?.version ? " (" + info.version + ")" : "", need },
+                    )
+                  : t(
+                      "Needed by {need}. Downloads Eclipse Temurin {major} (64-bit) into CraftDock's data folder and verifies its SHA-256 checksum. No admin rights needed.",
+                      { major, need },
+                    )
+              }
+            >
+              {installed ? (
+                <span className="pill good">
+                  <Icon name="check" size={14} />
+                  {t("Installed")}
+                </span>
+              ) : (
+                <button className="primary" disabled={installBusy} onClick={() => installJava(major)}>
+                  <Icon
+                    name={busyThis ? "refresh" : "download"}
+                    size={16}
+                    className={busyThis ? "spin" : undefined}
+                  />
+                  {busyThis ? t("Downloading…") : t("Download Java {major}", { major })}
+                </button>
+              )}
+            </SRow>
+          );
+        })}
 
         <h4 className="ssub">{t("Java arguments")}</h4>
         <SRow
@@ -326,6 +359,41 @@ export function AppSettingsModal({
               <option value="pt-BR">Português (Brasil)</option>
             </select>
           </SRow>
+        </>
+      );
+    }
+    if (page === "behavior") {
+      return (
+        <>
+          <STitle>{t("Notifications and tray")}</STitle>
+          <p className="muted small" style={{ margin: "4px 0 0" }}>
+            {t("Choose how CraftDock behaves when servers start, stop or when you close the window.")}
+          </p>
+          <SRow
+            label={t("Windows notifications")}
+            desc={t("Show a Windows notification when a server is ready, crashes or a scheduled action runs.")}
+          >
+            <Toggle
+              checked={cfg?.notifications ?? true}
+              disabled={!cfg || javaBusy}
+              onChange={(v) => saveConfigField({ notifications: v })}
+            />
+          </SRow>
+          <SRow
+            label={t("Keep running in the tray")}
+            desc={t(
+              "When no server is running, closing the window hides CraftDock to the system tray instead of quitting. Click the tray icon to open it again.",
+            )}
+          >
+            <Toggle
+              checked={cfg?.close_to_tray ?? true}
+              disabled={!cfg || javaBusy}
+              onChange={(v) => saveConfigField({ close_to_tray: v })}
+            />
+          </SRow>
+          <p className="muted small" style={{ marginTop: 14 }}>
+            {t("When a server is running, closing the window still asks before stopping it.")}
+          </p>
         </>
       );
     }

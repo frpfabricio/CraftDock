@@ -3,7 +3,7 @@ import { api, openUrl, uploadPluginFile } from "../api";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
 import type { PanelState } from "../state";
-import type { InstalledPlugin, ServerMeta, UpdateInfo } from "../types";
+import type { InstalledPlugin, ModHealth, ServerMeta, UpdateInfo } from "../types";
 import { isModded } from "../types";
 import { MenuButton, Modal, PicIcon, Toggle, useAsk, useRun, useToast, type MenuItem } from "../ui";
 import { enc, fmtSize } from "../utils";
@@ -43,6 +43,8 @@ export function ContentTab({
     source: string;
   } | null>(null);
   const [rollback, setRollback] = useState<{ plugin: InstalledPlugin; backups: any[] } | null>(null);
+  const [health, setHealth] = useState<ModHealth | null>(null);
+  const [healthBusy, setHealthBusy] = useState(false);
   const [, force] = useReducer((x: number) => x + 1, 0);
   const aliveRef = useRef(true);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -233,6 +235,18 @@ export function ContentTab({
       (r: any) => r.results.map((x: any) => `${x.title}: ${x.status}`).join("\n"),
     );
     await checkUpd(false);
+  };
+
+  const checkHealth = async () => {
+    setHealthBusy(true);
+    try {
+      const r = await api.get<ModHealth>(U("health"));
+      if (aliveRef.current) setHealth(r);
+    } catch (e: any) {
+      toast(e.message, true);
+    } finally {
+      if (aliveRef.current) setHealthBusy(false);
+    }
   };
 
   const openChangelog = async (p: InstalledPlugin) => {
@@ -440,6 +454,14 @@ export function ContentTab({
           ))}
         </div>
         <span className="grow" />
+        <button
+          title={t("Check for common problems")}
+          disabled={healthBusy}
+          onClick={checkHealth}
+        >
+          <Icon name="heart" size={16} className={healthBusy ? "spin" : undefined} />
+          {t(modded ? "Check mods" : "Check plugins")}
+        </button>
         <button title={t("Check for updates")} disabled={checking} onClick={() => checkUpd(true)}>
           <Icon name="refresh" size={16} className={checking ? "spin" : undefined} />
           {t("Check for updates")}
@@ -577,6 +599,55 @@ export function ContentTab({
               {t("Changes in this version:")}
             </p>
             <pre className="changelog">{changelog.changelog}</pre>
+          </div>
+        </Modal>
+      )}
+
+      {health && (
+        <Modal className="big" onClose={() => setHealth(null)}>
+          <div className="dh">
+            <h3 style={{ flex: 1, minWidth: 0, margin: 0 }}>
+              {t(modded ? "Mod check" : "Plugin check")}
+            </h3>
+            <button className="ghost" title={t("Close")} onClick={() => setHealth(null)}>
+              <Icon name="x" size={20} />
+            </button>
+          </div>
+          <div className="db">
+            <p className="small muted" style={{ marginTop: 0 }}>
+              {t("Checked {n} file(s): {errors} error(s), {warnings} warning(s).", {
+                n: health.checked,
+                errors: health.errors,
+                warnings: health.warnings,
+              })}
+            </p>
+            {health.checked === 0 && health.issues.length === 0 ? (
+              <p className="muted small">
+                {t(modded ? "No mods installed yet." : "No plugins installed yet.")}
+              </p>
+            ) : null}
+            {health.issues.length === 0 && health.checked > 0 ? (
+              <p className="note small">
+                {t("No problems found! Everything looks compatible with this server.")}
+              </p>
+            ) : null}
+            {health.issues.length > 0 && (
+              <div className="healthlist">
+                {health.issues.map((it, idx) => (
+                  <div key={idx} className={"healthitem " + it.severity}>
+                    <b>{it.severity === "error" ? t("Error") : t("Warning")}</b>
+                    <span className="small">{it.message}</span>
+                    <span className="small muted">{it.file}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {health.invalid.length > 0 && (
+              <p className="small muted">{t("Invalid files: {files}", { files: health.invalid.join(", ") })}</p>
+            )}
+            {health.disabled > 0 && (
+              <p className="small muted">{t("{n} disabled file(s) were not checked.", { n: health.disabled })}</p>
+            )}
           </div>
         </Modal>
       )}

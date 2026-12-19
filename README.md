@@ -30,24 +30,27 @@ Requirements: Windows 10 or 11 (64-bit), WebView2 runtime (preinstalled on curre
 
 ## Features
 
-- **Server types**: create, download and run **Paper**, **Purpur**, **Fabric**, **Forge** and **NeoForge**, with automatic version lists and installers per type (official installers for Fabric/Forge/NeoForge, portable Java 21 / Temurin option). Paper and Purpur use plugins (`plugins/`); Fabric, Forge and NeoForge use mods (`mods/`).
+- **Server types**: create, download and run **Paper**, **Purpur**, **Fabric**, **Forge** and **NeoForge**, with automatic version lists and installers per type (official installers for Fabric/Forge/NeoForge, portable Java 8/17/21 / Temurin option). Paper and Purpur use plugins (`plugins/`); Fabric, Forge and NeoForge use mods (`mods/`).
 - **Import and export**: import an existing server from a folder (auto-detects type, name and Minecraft version; keeps existing settings from `meta.json`) or from a `.zip` backup, and export any server as a ZIP to Downloads or a chosen folder.
 - **Content**: install plugins from Modrinth or Hangar on Paper/Purpur servers, and server-compatible mods from Modrinth on Fabric/Forge/NeoForge servers (filtered by loader and Minecraft version). Upload `.jar` files (or drag-and-drop), enable/disable, bulk actions, update checks, one-click updates, update-all, backup before update, rollback to the previous version, view changelog and open the config folder. Downloads verify the checksums published by the source (SHA-512 for Modrinth, SHA-256 for Hangar).
-- **Players**: see who is online, kick/ban/unban, ban by name, ban/unban IP addresses, whitelist management (single or bulk add/remove), operator levels, and join history from the world files.
+- **Players**: see who is online, kick/ban/unban, ban by name, ban/unban IP addresses, whitelist management (single or bulk add/remove), operator levels, join history from the world files and per-player statistics (hours played, deaths, mob and player kills, last seen).
 - **Files**: browse the server folder, edit text files in a built-in editor (with automatic `.bak` and "Revert last edit"), upload files/folders by drag-and-drop, rename, move, download to PC, download folder as ZIP, extract `.zip`/`.tar`/`.tar.gz`, global search and delete.
 - **Worlds**: inspect worlds, open their folders, delete them safely.
 - **Backups**: full zipped backups (pauses saving while the server is running), verify integrity, restore and delete; scheduled automatic backups with configurable retention and low-disk-space warnings.
 - **Console**: live log with level filters and search, command history and Tab autocomplete, copy/save/clear, old log files, send commands.
-- **Share**: local/LAN/public addresses with one-click copy and a public IP lookup.
-- **Settings**: the gear button at the bottom-left corner opens **App settings** (Language, Java and memory defaults, Updates, Diagnostics), while the gear in a server's header opens **Server settings** (General, Version, Java and memory, Network, Automation, Gameplay, Players).
-- **Java and memory**: a Modrinth-style page with a memory slider + numeric box that snaps to multiples of 512 MB and a Valid/Invalid indicator for the Java path with a Detect button. **App settings → Java and memory** defines the global defaults (memory, Java path, JVM flags with Aikar's preset, portable Java 21 download) and can be reset to defaults; each server can override memory, Java path and JVM flags and has a **Reset to app defaults** button.
+- **Share**: local/LAN/public addresses with one-click copy, a public IP lookup and export of modded servers as a `.mrpack` modpack so friends can install the same mods in the Modrinth App or Prism Launcher.
+- **Settings**: the gear button at the bottom-left corner opens **App settings** (Language, Notifications and tray, Java and memory defaults, Updates, Diagnostics), while the gear in a server's header opens **Server settings** (General with server icon, Version, Java and memory, Network, Automation, Gameplay with world seed, Players with MOTD color preview).
+- **Dashboard**: a **Dashboard** button at the top of the left panel shows all servers at a glance (status, players, RAM/CPU, backups, last problem) with on-demand update checks for each server.
+- **Java and memory**: a Modrinth-style page with a memory slider + numeric box that snaps to multiples of 512 MB and a Valid/Invalid indicator for the Java path with a Detect button. **App settings → Java and memory** defines the global defaults (memory, Java path, JVM flags with Aikar's preset, portable Java 8, 17 and 21 downloads) and can be reset to defaults; each server can override memory, Java path and JVM flags and has a **Reset to app defaults** button. CraftDock automatically uses the right Java for each Minecraft version (8, 17 or 21).
 - **Server settings details**: version switching with backup, port (with in-use check and free port suggestion), online mode, gameplay and player options, EULA, and **Automation** (automatic backups, scheduled restarts/stops with in-game warnings, crash detection and optional auto-restart).
 - **Languages**: English and Portuguese (Brazil), switchable in App settings → Language and saved in the global config.
 - **Updates**: **App settings → Updates** checks GitHub Releases for a newer version, shows release notes and download progress, verifies the update signature and installs/restarts. Updates are only checked when you click the button.
 - **First-run onboarding**: when no servers exist, the home screen shows a checklist with Java status/setup, default memory and create/import actions.
+- **Crash diagnosis and updates**: when a server exits unexpectedly, CraftDock reads the log/crash report, shows a plain-language diagnosis with the likely culprit and advice (and can send a Windows notification), and can check/download the latest build of the server software with a backup first. The Content tab also has a mod/plugin check for common problems (wrong loader, missing dependencies, client-only mods, duplicates).
 - **Diagnostics**: built-in recent activity/error log viewer (App settings → Diagnostics) with **Copy diagnostics** (app version, Java info, log path and recent lines) and a button to open the logs folder, handy when asking for help. Nothing is uploaded automatically.
+- **Tray and notifications**: optional Windows notifications and close-to-tray behavior (when no server is running) can be toggled in **App settings → Notifications and tray**.
 - **Explicit EULA**: creating a server requires ticking the Mojang EULA checkbox yourself; CraftDock never includes Minecraft files and only downloads from official sources.
-- **Monitoring and safety**: live RAM/CPU/TPS stats, orphan Java process detection with force stop, single-instance app, path traversal/SSRF/size guards on downloads, uploads and ZIP extraction.
+- **Monitoring and safety**: live RAM/CPU stats and optional Windows notifications (server ready, crash diagnosis, scheduled actions), orphan Java process detection with force stop, single-instance app, path traversal/SSRF/size guards on downloads, uploads and ZIP extraction.
 
 ## Screenshots
 
@@ -147,13 +150,14 @@ Contributions are welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md), open an issu
 
 ```
 src/                      React frontend
-  App.tsx                 shell: server list, onboarding, polling, modals wiring, close confirmation
+  App.tsx                 shell: server list, onboarding, polling, modals wiring, close confirmation, dashboard toggle
+  Dashboard.tsx           all-servers overview with totals and on-demand update checks
   ServerPanel.tsx         server header + tabs
   tabs/                   Content, Browse, Players, Files, Worlds, Backups, Console, Share
   NewServerModal.tsx      "New server" window (server type + version list, explicit EULA)
   ImportServerModal.tsx   "Import server" window (folder or ZIP)
-  AppSettingsModal.tsx    "App settings" window (Language, Java and memory, Updates, Diagnostics)
-  SettingsModal.tsx       "Server settings" window (server pages, per-server Java/memory overrides)
+  AppSettingsModal.tsx    "App settings" window (Language, Notifications and tray, Java and memory, Updates, Diagnostics)
+  SettingsModal.tsx       "Server settings" window (server pages, server icon, MOTD preview, world seed, per-server Java/memory overrides)
   JavaMemory.tsx          shared snapping memory slider, Java path field with validate/detect, JVM flags editor
   UpdatesPanel.tsx        updater UI, release links and legal/privacy notice
   DiagnosticsPanel.tsx    recent activity/error log viewer + Copy diagnostics
@@ -174,16 +178,22 @@ src-tauri/                Rust backend
   src/server.rs           server lifecycle, version change, properties, stats
   src/servertypes.rs      server types, version sources, installers and launch plans
   src/import.rs           folder/ZIP import and server export
-  src/java.rs             Java resolution, portable JDK 21 install, JVM flags, validation/detection
+  src/java.rs             Java resolution per Minecraft version, portable JDK 8/17/21 install, JVM flags, validation/detection
   src/plugins.rs          Modrinth/Hangar clients, install to mods/ or plugins/, updates, backups/rollback
-  src/players.rs          online players, kick/ban, IP bans, whitelist, operators, history, share info
+  src/modcheck.rs         mod/plugin health check (wrong loader, missing dependencies, client-only mods, duplicates)
+  src/mrpack.rs           .mrpack modpack export for friends
+  src/customize.rs        server icon validation/save
+  src/players.rs          online players, kick/ban, IP bans, whitelist, operators, history, stats, share info
   src/backup.rs           zip backups, verify, auto-backups/retention, restore
   src/files.rs            file browser/editor, upload, rename/move, extract, search, download/export, worlds
   src/net.rs              HTTP transport with SSRF / redirect / size guards and checksum verification
   src/proc.rs             child process handling and log capture
-  src/monitor.rs          background scheduler/monitor (auto-backup, restarts/stops, crash detection)
+  src/monitor.rs          background scheduler/monitor (auto-backup, restarts/stops, crash detection, notifications)
+  src/crash.rs            crash diagnosis from latest.log and crash reports
+  src/update_assist.rs    checks and installs newer server software builds
+  src/dashboard.rs        all-servers overview and player statistics from world saves
   src/win.rs              Windows job object (kill Java with the app), single instance, focus window, RAM
-  src/util.rs             shared helpers, User-Agent, URL allowlist regexes, timing/TPS regexes
+  src/util.rs             shared helpers, User-Agent, URL allowlist regexes, timing regexes
   src/tests.rs            backend integration tests (temp dirs, mock transport, fake java)
 scripts/                  E2E test, notice generator, checksums, Winget manifests, screenshots
 site/                     Static website (GitHub Pages)

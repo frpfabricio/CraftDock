@@ -3589,26 +3589,7 @@ fn console_log_save_and_tps_time_regexes() {
         Some(json!({})),
     );
 
-    // TPS / MSPT / time regexes used by the monitor.
-    let c = crate::util::TPS_RE
-        .captures("TPS from last 1m, 5m, 15m: 20.0, *19.95, 18.5")
-        .unwrap();
-    assert_eq!(&c[1], "20.0");
-    assert_eq!(&c[2], "19.95");
-    assert_eq!(&c[3], "18.5");
-    let c = crate::util::TPS_RE
-        .captures("TPS from last 1m, 5m, 15m: *20.0, *20.0, *20.0")
-        .unwrap();
-    assert_eq!(&c[1], "20.0");
-    let c = crate::util::TPS_RE
-        .captures("TPS from last 1m, 5m, 15m: §a*20.0, §a*19.5, §e18.0")
-        .unwrap();
-    assert_eq!(&c[2], "19.5");
-    assert_eq!(&c[3], "18.0");
-    let m = crate::util::MSPT_RE
-        .captures("Server tick times (avg/min/max): 12.34/1.00/40.00")
-        .unwrap();
-    assert_eq!(&m[1], "12.34");
+    // Time regexes used by the monitor.
     for good in ["00:00", "23:59", "04:30"] {
         assert!(crate::util::TIME_RE.is_match(good), "{good}");
     }

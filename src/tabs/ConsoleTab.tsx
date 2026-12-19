@@ -403,16 +403,17 @@ export function ConsoleTab({
           {t("Clear")}
         </button>
         <button
+          title={t(st.expanded ? "Collapse" : "Expand")}
           onClick={() => {
             st.expanded = !st.expanded;
             bump();
           }}
         >
           <Icon name="expand" size={16} />
-          {t("Expand")}
+          {t(st.expanded ? "Collapse" : "Expand")}
         </button>
       </div>
-      <div style={{ margin: "10px 0" }}>
+      <div className="logfilters" style={{ margin: "10px 0" }}>
         <div className="chips">
           {levels.map(([k, l]) => (
             <div

@@ -5,6 +5,25 @@ All notable changes to CraftDock are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-19
+
+### Added
+
+- Mod and plugin health checks for invalid files, client-only mods, missing dependencies, loader mismatches and duplicates.
+- Modrinth `.mrpack` export for sharing modpacks, including manual mods as overrides when they cannot be resolved through Modrinth.
+- Server customization with a 64×64 icon, world seed configuration and Minecraft-colored MOTD preview.
+- Windows notifications and system-tray controls, including an option to keep CraftDock in the tray when closing the window.
+- Automatic Java selection by Minecraft version and portable Eclipse Temurin downloads for Java 8, 17 and 21.
+- Server crash diagnosis using recent logs and crash reports, with suggested causes and remediation.
+- Server update checks and assisted updates with automatic pre-update backups.
+- A dashboard with server, player and backup summaries, plus per-server status and shortcuts.
+- Player statistics for play time, deaths, creature/player kills, online state and last login.
+
+### Changed
+
+- Removed periodic TPS polling and TPS/MSPT indicators to prevent unsupported commands from polluting server consoles and logs.
+- Made the console fill the available panel height and follow window resizing; the focus-mode control now toggles between expand and collapse.
+
 ## [Unreleased]
 
 ### Added

@@ -52,8 +52,12 @@ pub struct Core {
     pub versions: Mutex<HashMap<String, VersionCache>>,
     /// Messages for the UI (orphan servers, crashes, low disk space, scheduled actions).
     pub notices: Mutex<Vec<String>>,
-    /// Monitoring/scheduler state (CPU samples, TPS, schedules, crash history).
+    /// Monitoring/scheduler state (CPU samples, schedules, crash history).
     pub mon: Mutex<crate::monitor::MonState>,
+    /// Last crash diagnosis per server (see `crash.rs`).
+    pub diagnoses: Mutex<HashMap<String, Value>>,
+    /// Tauri handle used for system tray / Windows notifications (None in tests).
+    pub app_handle: Mutex<Option<tauri::AppHandle>>,
     pub shutting_down: std::sync::atomic::AtomicBool,
     /// Serializes writes to the application diagnostic log.
     diag_lock: Mutex<()>,
@@ -83,6 +87,8 @@ impl Core {
             versions: Mutex::new(HashMap::new()),
             notices: Mutex::new(Vec::new()),
             mon: Mutex::new(crate::monitor::MonState::default()),
+            diagnoses: Mutex::new(HashMap::new()),
+            app_handle: Mutex::new(None),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             diag_lock: Mutex::new(()),
             self_ref: OnceLock::new(),
@@ -228,6 +234,13 @@ impl Core {
         self.running.lock().unwrap().get(name).cloned()
     }
 
+    pub fn running_proc_by_dir(&self, sd: &Path) -> Option<Arc<Proc>> {
+        let map = self.running.lock().unwrap();
+        map.values()
+            .find(|p| p.sdir.as_deref() == Some(sd))
+            .cloned()
+    }
+
     pub fn status_of(&self, name: &str) -> &'static str {
         match self.running_proc(name) {
             Some(pr) if pr.running() => {
@@ -252,6 +265,41 @@ impl Core {
 
     pub fn http_get_text(&self, url: &str, timeout_secs: u64) -> ApiResult<String> {
         self.transport.get_text(url, timeout_secs)
+    }
+
+    pub fn http_post_json(&self, url: &str, body: &Value, timeout_secs: u64) -> ApiResult<Value> {
+        self.transport.post_json(url, body, timeout_secs)
+    }
+
+    pub fn set_app_handle(&self, handle: tauri::AppHandle) {
+        *self.app_handle.lock().unwrap() = Some(handle);
+    }
+
+    /// Sends a Windows notification when notifications are enabled and the app is running.
+    pub fn os_notify(&self, title: &str, body: &str) {
+        if !crate::config::read_config(&self.paths).notifications {
+            return;
+        }
+        let guard = self.app_handle.lock().unwrap();
+        if let Some(app) = guard.as_ref() {
+            use tauri_plugin_notification::NotificationExt;
+            let _ = app.notification().builder().title(title).body(body).show();
+        }
+    }
+
+    pub fn set_diagnosis(&self, name: &str, value: Value) {
+        self.diagnoses
+            .lock()
+            .unwrap()
+            .insert(name.to_string(), value);
+    }
+
+    pub fn get_diagnosis(&self, name: &str) -> Option<Value> {
+        self.diagnoses.lock().unwrap().get(name).cloned()
+    }
+
+    pub fn clear_diagnosis(&self, name: &str) {
+        self.diagnoses.lock().unwrap().remove(name);
     }
 
     pub fn download(

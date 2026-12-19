@@ -138,6 +138,7 @@ fn read_raw_props(sd: &Path) -> HashMap<String, String> {
 /// Editable server.properties options: key -> type, default and rule.
 enum PropRule {
     Str,
+    Seed,
     Int(i64, i64),
     Enum(&'static [&'static str]),
     Bool,
@@ -159,11 +160,12 @@ fn prop_spec(key: &str) -> Option<(&'static str, PropRule)> {
         "view-distance" => Some(("10", PropRule::Int(2, 32))),
         "white-list" => Some(("false", PropRule::Bool)),
         "allow-flight" => Some(("false", PropRule::Bool)),
+        "level-seed" => Some(("", PropRule::Seed)),
         _ => None,
     }
 }
 
-const PROP_KEYS: [&str; 8] = [
+const PROP_KEYS: [&str; 9] = [
     "motd",
     "max-players",
     "gamemode",
@@ -172,6 +174,7 @@ const PROP_KEYS: [&str; 8] = [
     "view-distance",
     "white-list",
     "allow-flight",
+    "level-seed",
 ];
 
 pub fn get_props(sd: &Path) -> Map<String, Value> {
@@ -429,6 +432,7 @@ impl Core {
         fs::remove_dir_all(&sd)?;
         let _ = fs::remove_dir_all(self.paths.auto_backups.join(name));
         self.running.lock().unwrap().remove(name);
+        self.clear_diagnosis(name);
         self.diag(&format!("Deleted server \"{name}\""));
         Ok(json!({ "ok": true }))
     }
@@ -457,6 +461,23 @@ impl Core {
                         .collect();
                     let cleaned = truncate_chars(replaced.trim(), 120);
                     prop_escape(&cleaned)
+                }
+                PropRule::Seed => {
+                    let raw = match v {
+                        Value::String(s) => s.trim().to_string(),
+                        Value::Null => String::new(),
+                        _ => return Err(ApiError::new("Invalid value for level-seed.")),
+                    };
+                    if raw.len() > 64
+                        || !raw
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                    {
+                        return Err(ApiError::new(
+                            "Invalid seed (use letters, numbers, - or _, up to 64 characters).",
+                        ));
+                    }
+                    raw
                 }
                 PropRule::Int(lo, hi) => parse_int_value(v, k, lo, hi)?.to_string(),
                 PropRule::Enum(allowed) => match v {
@@ -509,7 +530,7 @@ impl Core {
         if !meta.eula {
             return Err(ApiError::new("Accept the Mojang EULA before starting."));
         }
-        let java = crate::java::resolve_java(self, &meta.java_path)?;
+        let java = crate::java::resolve_java_for(self, &meta.java_path, &meta.mc_version)?;
         let port = parse_int_value(&json!(meta.port), "port", 1024, 65535)?;
         let ram = parse_int_value(&json!(meta.ram), "ram", 512, 65536)?;
         if port_in_use(port as u16) {
@@ -554,6 +575,7 @@ impl Core {
         crate::win::assign_child(&child);
         crate::java::write_pid(self, name, child.id());
         self.mon.lock().unwrap().auto_restart_pending.remove(name);
+        self.clear_diagnosis(name);
         let proc_ = Proc::new(self.self_weak(), name, Some(sd), child);
         self.running.lock().unwrap().insert(name.to_string(), proc_);
         self.diag(&format!(

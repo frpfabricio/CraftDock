@@ -83,12 +83,19 @@ export interface ServerMeta {
   jvm_flags?: string | null;
 }
 
+export interface JavaMajorInfo {
+  path: string;
+  installed: boolean;
+  version: string | null;
+}
+
 export interface JavaInfo {
   system_path: string;
   system_version: string | null;
   managed_path: string;
   managed_version: string | null;
   managed_installed: boolean;
+  managed_majors?: Record<string, JavaMajorInfo>;
   effective_path: string;
   effective_version: string | null;
   custom: string;
@@ -98,6 +105,136 @@ export interface JavaInfo {
   aikar_flags: string;
   free: number;
   total: number;
+}
+
+export interface AppConfig {
+  java_path: string;
+  jvm_flags: string;
+  default_ram: number;
+  language: string;
+  notifications: boolean;
+  close_to_tray: boolean;
+}
+
+export interface ServerIcon {
+  exists: boolean;
+  data_url: string | null;
+}
+
+export interface HealthIssue {
+  severity: "error" | "warning";
+  kind: string;
+  file: string;
+  message: string;
+}
+
+export interface ModHealth {
+  ok: boolean;
+  errors: number;
+  warnings: number;
+  checked: number;
+  disabled: number;
+  invalid: string[];
+  issues: HealthIssue[];
+  folder: string;
+  modded: boolean;
+}
+
+export interface Diagnosis {
+  available: boolean;
+  kind?: string;
+  title?: string;
+  summary?: string;
+  advice?: string;
+  details?: string[];
+  culprit?: string;
+  exit_code?: number;
+  ready?: boolean;
+  mc_version?: string;
+  server_type?: string;
+  required_java?: number;
+  log_found?: boolean;
+  report_file?: string | null;
+  has_report?: boolean;
+}
+
+export interface UpdateCheck {
+  server_type: string;
+  label: string;
+  mc_version: string;
+  current: string | null;
+  latest: string;
+  installed: boolean;
+  update_available: boolean;
+  up_to_date: boolean;
+  note: string;
+}
+
+export interface UpdateInstallResult {
+  ok: boolean;
+  msg: string;
+  backup: string;
+}
+
+export interface MrpackResult {
+  ok: boolean;
+  file: string;
+  path: string;
+  name: string;
+  modrinth: number;
+  overrides: number;
+  total: number;
+  warning?: string;
+  loader_missing?: boolean;
+}
+
+export interface PlayerStat {
+  uuid: string;
+  name: string;
+  online: boolean;
+  play_time_ticks: number;
+  play_time_secs: number;
+  play_time_hours: number;
+  deaths: number;
+  mob_kills: number;
+  player_kills: number;
+  last_seen: number | null;
+}
+
+export interface PlayerStats {
+  available: boolean;
+  world: string;
+  players: PlayerStat[];
+  total_play_time_secs: number;
+}
+
+export interface DashboardServer {
+  name: string;
+  status: ServerStatus;
+  mc_version: string;
+  server_type: string;
+  label: string;
+  ram: number;
+  port: number;
+  has_icon: boolean;
+  stats: ServerStats;
+  last_backup: BackupEntry | null;
+  backups_count: number;
+  diagnosis: { available: boolean; kind?: string; title?: string };
+  auto_restart_crash: boolean;
+  scheduled: boolean;
+}
+
+export interface DashboardInfo {
+  servers: DashboardServer[];
+  totals: {
+    servers: number;
+    running: number;
+    players_online: number;
+    ram_mb: number;
+    backups: number;
+  };
+  generated_at: number;
 }
 
 export interface JavaCheck {
@@ -119,8 +256,6 @@ export interface ServerStats {
   cpu?: number | null;
   mem?: number;
   mem_max?: number;
-  tps?: [number, number, number] | null;
-  mspt?: number | null;
   uptime?: number;
   players?: number;
 }

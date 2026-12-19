@@ -486,8 +486,14 @@ fn install_purpur(core: &Core, sdir: &Path, mc: &str) -> ApiResult<String> {
     Ok(format!("Purpur {mc} build {build}"))
 }
 
-fn run_installer(core: &Core, sdir: &Path, jar_name: &str, args: &[&str]) -> ApiResult<()> {
-    let java = crate::java::resolve_java(core, "")?;
+fn run_installer(
+    core: &Core,
+    sdir: &Path,
+    jar_name: &str,
+    args: &[&str],
+    mc: &str,
+) -> ApiResult<()> {
+    let java = crate::java::resolve_java_for(core, "", mc)?;
     let mut cmd = Command::new(&java);
     cmd.arg("-jar")
         .arg(jar_name)
@@ -604,6 +610,7 @@ fn install_fabric(core: &Core, sdir: &Path, mc: &str) -> ApiResult<String> {
                 "-dir",
                 ".",
             ],
+            mc,
         )?;
         if !sdir.join("fabric-server-launch.jar").is_file() {
             return Err(ApiError::internal(
@@ -648,7 +655,7 @@ fn install_forge(core: &Core, sdir: &Path, mc: &str) -> ApiResult<String> {
     let dest = sdir.join(&jar_name);
     let res = (|| -> ApiResult<String> {
         core.download(&url, &dest, None, None)?;
-        run_installer(core, sdir, &jar_name, &["--installServer"])?;
+        run_installer(core, sdir, &jar_name, &["--installServer"], mc)?;
         if launch_args(sdir, "forge", mc).is_err() {
             return Err(ApiError::internal(
                 "Forge installer finished but no launch files were found.",
@@ -709,7 +716,7 @@ fn install_neoforge(core: &Core, sdir: &Path, mc: &str) -> ApiResult<String> {
     let dest = sdir.join(&jar_name);
     let res = (|| -> ApiResult<String> {
         core.download(&url, &dest, None, None)?;
-        run_installer(core, sdir, &jar_name, &["--installServer"])?;
+        run_installer(core, sdir, &jar_name, &["--installServer"], mc)?;
         if launch_args(sdir, "neoforge", mc).is_err() {
             return Err(ApiError::internal(
                 "NeoForge installer finished but no launch files were found.",

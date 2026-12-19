@@ -64,6 +64,25 @@ export const tabs = {
   "No player history found yet.": "Nenhum histórico de jogadores encontrado ainda.",
   "Showing the 100 most recent players. Use the filter to find someone specific.": "Mostrando os 100 jogadores mais recentes. Use o filtro para encontrar alguém específico.",
   "Latest activity: {date}": "Atividade mais recente: {date}",
+  "Player statistics": "Estatísticas dos jogadores",
+  "Refresh statistics": "Atualizar estatísticas",
+  "Read from the world save files. Play time, deaths and kills are updated when the player leaves or the world saves.": "Lido dos arquivos de save do mundo. Tempo de jogo, mortes e abates são atualizados quando o jogador sai ou o mundo salva.",
+  "Hours played": "Horas jogadas",
+  "Deaths": "Mortes",
+  "Mob kills": "Abates de criaturas",
+  "Player kills": "Abates de jogadores",
+  "Online": "Online",
+  "No player statistics yet. Start the server and play once so Minecraft can create them.": "Ainda não há estatísticas de jogadores. Inicie o servidor e jogue uma vez para que o Minecraft possa criá-las.",
+
+  // Share tab (friends package)
+  "Package saved with warnings: {file}": "Pacote salvo com avisos: {file}",
+  "Package saved: {file}": "Pacote salvo: {file}",
+  "Play with friends (same mods)": "Jogar com amigos (mesmos mods)",
+  "Export your mods as a .mrpack file. Your friends can import it in the Modrinth App or Prism Launcher to get the same mods with one click.": "Exporte seus mods como um arquivo .mrpack. Seus amigos podem importá-lo no Modrinth App ou Prism Launcher para ter os mesmos mods com um clique.",
+  "Creating package…": "Criando pacote…",
+  "Export mods package (.mrpack)": "Exportar pacote de mods (.mrpack)",
+  "Mods from Modrinth: {m} · Extra files included: {o} · Saved in {path}": "Mods do Modrinth: {m} · Arquivos extras incluídos: {o} · Salvo em {path}",
+  "The loader version was not detected; your friends may need to choose it when importing.": "A versão do loader não foi detectada; seus amigos podem precisar escolhê-la ao importar.",
 
   // Files tab
   "Uploaded: {name}": "Enviado: {name}",
@@ -155,6 +174,7 @@ export const tabs = {
   "Save log": "Salvar log",
   "Clear the lines shown below (the server console is not affected)": "Limpar as linhas mostradas abaixo (o console do servidor não é afetado)",
   "Expand": "Expandir",
+  "Collapse": "Recolher",
   "Command (e.g. op YourName) — ↑ history, Tab to complete": "Comando (ex.: op SeuNome) — ↑ histórico, Tab para completar",
   "Send": "Enviar",
 

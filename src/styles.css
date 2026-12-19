@@ -1090,6 +1090,42 @@ td.acts > * {
   height: 70vh;
 }
 
+/* Console tab: the log fills the remaining panel height and follows window resizing. */
+.panel.console-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.panel.console-panel > * {
+  flex: none;
+}
+
+.panel.console-panel > .tabbody {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.panel.console-panel .tabbody > * {
+  flex: none;
+}
+
+.panel.console-panel .logview {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 140px;
+}
+
+/* Expanded console: hide the server header, notes, tabs and level filter to give the log more room. */
+.panel.console-panel:has(.logview.big) > .head,
+.panel.console-panel:has(.logview.big) > .note,
+.panel.console-panel:has(.logview.big) > .tabs,
+.panel.console-panel:has(.logview.big) .logfilters {
+  display: none;
+}
+
 .ln {
   white-space: pre-wrap;
   word-break: break-word;
@@ -1531,6 +1567,17 @@ textarea.ed {
   }
   .panel {
     overflow: visible;
+  }
+  .panel.console-panel {
+    display: block;
+    overflow: visible;
+  }
+  .panel.console-panel .tabbody {
+    display: block;
+  }
+  .panel.console-panel .logview {
+    height: 60vh;
+    min-height: 0;
   }
 }
 
@@ -2168,4 +2215,213 @@ textarea.ed {
 
 .legalnote b {
   color: var(--ink);
+}
+
+/* ---------- dashboard, diagnosis, health check, customization ---------- */
+
+.dashbtn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dashbtn:hover {
+  border-color: var(--line-strong);
+}
+
+.dashbtn.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.dashwrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.dashstats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.dashstat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--soft);
+}
+
+.dashstat b {
+  font-size: 20px;
+}
+
+.dashgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
+
+.dashcard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: none;
+}
+
+.dashcard .sicon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.dashcard .sicon img,
+.sicon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
+}
+
+.dashmeta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dashdiag {
+  color: var(--warn);
+}
+
+.diag {
+  border-left: 3px solid var(--warn);
+}
+
+.diaglog {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  max-height: 130px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--code);
+  color: var(--codeink);
+  font-family: var(--mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.healthlist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.healthitem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--soft);
+}
+
+.healthitem.error {
+  border-left-color: var(--danger);
+}
+
+.healthitem.error b {
+  color: var(--danger);
+}
+
+.healthitem.warning {
+  border-left-color: var(--warn);
+}
+
+.healthitem.warning b {
+  color: var(--warn);
+}
+
+.iconprev {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex: none;
+}
+
+.iconprev img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.filebtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+}
+
+.filebtn:hover {
+  border-color: var(--accent);
+}
+
+.filebtn.off {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.motdrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 10px 0 4px;
+}
+
+.motdprev {
+  display: inline-block;
+  min-width: 200px;
+  min-height: 26px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #14181c;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: pre-wrap;
 }

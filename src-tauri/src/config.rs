@@ -15,6 +15,10 @@ fn default_ram() -> i64 {
     DEFAULT_RAM_MB
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// Global settings shared by every server (stored in `<home>/config.json`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
@@ -30,6 +34,12 @@ pub struct Config {
     /// UI language ("en" or "pt-BR").
     #[serde(default)]
     pub language: String,
+    /// Show Windows notifications (server ready, crash, scheduled actions).
+    #[serde(default = "default_true")]
+    pub notifications: bool,
+    /// Closing the window hides CraftDock to the system tray instead of quitting.
+    #[serde(default = "default_true")]
+    pub close_to_tray: bool,
     #[serde(flatten, default)]
     pub extra: Map<String, Value>,
 }
@@ -41,6 +51,8 @@ impl Default for Config {
             jvm_flags: String::new(),
             default_ram: default_ram(),
             language: String::new(),
+            notifications: true,
+            close_to_tray: true,
             extra: Map::new(),
         }
     }
