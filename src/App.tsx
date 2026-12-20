@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, confirmClose } from "./api";
+import { getVersion } from "@tauri-apps/api/app";
+import { check as checkAppUpdate } from "@tauri-apps/plugin-updater";
+import { api, confirmClose, openUrl } from "./api";
+import { CHANGELOG_URL, LATEST_RELEASE_URL } from "./links";
 import { Icon } from "./icons";
 import { LangProvider, useI18n } from "./i18n";
 import { freshPanelState, type PanelState } from "./state";
@@ -60,6 +63,26 @@ function Shell() {
   const [closePrompt, setClosePrompt] = useState(false);
   const [notices, setNotices] = useState<string[]>([]);
   const [javaInfo, setJavaInfo] = useState<JavaInfo | null>(null);
+  const [appUpdate, setAppUpdate] = useState<{ version: string; date?: string; body?: string } | null>(null);
+  const [appVersion, setAppVersion] = useState("");
+  const [srvQ, setSrvQ] = useState("");
+  const [favOnly, setFavOnly] = useState(false);
+  const [srvSort, setSrvSort] = useState<"name" | "name-desc" | "status">(() => {
+    try {
+      const v = localStorage.getItem("craftdock.srvSort");
+      return v === "name-desc" || v === "status" ? v : "name";
+    } catch {
+      return "name";
+    }
+  });
+  const [favs, setFavs] = useState<Set<string>>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem("craftdock.favs") || "[]");
+      return new Set(Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : []);
+    } catch {
+      return new Set();
+    }
+  });
 
   const S = useRef<PanelState>(freshPanelState());
   const blockReloadRef = useRef(false);
@@ -110,6 +133,91 @@ function Shell() {
       /* onboarding hint only */
     }
   }, []);
+
+  // Save favorites and sort choice locally.
+  useEffect(() => {
+    try {
+      localStorage.setItem("craftdock.favs", JSON.stringify([...favs]));
+    } catch {
+      /* preferences are optional */
+    }
+  }, [favs]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("craftdock.srvSort", srvSort);
+    } catch {
+      /* preferences are optional */
+    }
+  }, [srvSort]);
+
+  // In-app update notice on startup: checks silently, never downloads anything.
+  useEffect(() => {
+    let alive = true;
+    getVersion()
+      .then((v) => {
+        if (alive && v) setAppVersion(v);
+      })
+      .catch(() => {});
+    const timer = window.setTimeout(async () => {
+      try {
+        const u = await checkAppUpdate({ timeout: 15000 });
+        if (!u) return;
+        const info = { version: u.version, date: u.date, body: u.body };
+        u.close().catch(() => {});
+        if (!alive) return;
+        let dismissed = "";
+        try {
+          dismissed = localStorage.getItem("craftdock.dismissedUpdate") || "";
+        } catch {
+          /* ignore */
+        }
+        if (dismissed && dismissed === info.version) return;
+        setAppUpdate(info);
+      } catch {
+        /* update check is optional */
+      }
+    }, 1800);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  const dismissUpdate = (forever: boolean) => {
+    if (forever && appUpdate) {
+      try {
+        localStorage.setItem("craftdock.dismissedUpdate", appUpdate.version);
+      } catch {
+        /* ignore */
+      }
+    }
+    setAppUpdate(null);
+  };
+
+  const toggleFav = (name: string) => {
+    setFavs((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  };
+
+  const visibleServers = servers
+    .filter((s) => !favOnly || favs.has(s.name))
+    .filter((s) => {
+      const q = srvQ.trim().toLowerCase();
+      if (!q) return true;
+      return `${s.name} ${typeLabel(s.server_type)} ${s.mc_version}`.toLowerCase().includes(q);
+    })
+    .sort((a, b) => {
+      if (srvSort === "status") {
+        const rank = (s: ServerListEntry) => (s.status === "ready" ? 0 : s.status === "starting" ? 1 : 2);
+        return rank(a) - rank(b) || a.name.localeCompare(b.name);
+      }
+      return srvSort === "name-desc" ? b.name.localeCompare(a.name) : a.name.localeCompare(b.name);
+    });
 
   // Initial data: supported server types, the server list and Java status for onboarding.
   useEffect(() => {
@@ -291,9 +399,36 @@ function Shell() {
                 <Icon name="box" size={16} />
                 {t("Dashboard")}
               </button>
+              <div className="srv-tools">
+                <input
+                  className="srv-search"
+                  placeholder={t("Search servers…")}
+                  value={srvQ}
+                  onChange={(e) => setSrvQ(e.target.value)}
+                />
+                <div className="row" style={{ gap: 6 }}>
+                  <select
+                    className="grow"
+                    value={srvSort}
+                    title={t("Sort servers")}
+                    onChange={(e) => setSrvSort(e.target.value as "name" | "name-desc" | "status")}
+                  >
+                    <option value="name">{t("Name (A-Z)")}</option>
+                    <option value="name-desc">{t("Name (Z-A)")}</option>
+                    <option value="status">{t("Running first")}</option>
+                  </select>
+                  <button
+                    className={"icon-btn favfilter" + (favOnly ? " on" : "")}
+                    title={favOnly ? t("Show all servers") : t("Show favorites only")}
+                    onClick={() => setFavOnly((v) => !v)}
+                  >
+                    <Icon name="star" size={16} />
+                  </button>
+                </div>
+              </div>
               <div className="srv-list">
-                {servers.length ? (
-                  servers.map((s) => (
+                {visibleServers.length ? (
+                  visibleServers.map((s) => (
                     <div
                       key={s.name}
                       className={"srv" + (s.name === cur ? " sel" : "")}
@@ -305,9 +440,25 @@ function Shell() {
                           {typeLabel(s.server_type)} {s.mc_version}
                         </span>
                       </span>
-                      <span className={"dot " + s.status} title={s.status} />
+                      <span className="srv-right">
+                        <button
+                          className={"favstar" + (favs.has(s.name) ? " on" : "")}
+                          title={favs.has(s.name) ? t("Remove from favorites") : t("Add to favorites")}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleFav(s.name);
+                          }}
+                        >
+                          <Icon name="star" size={14} />
+                        </button>
+                        <span className={"dot " + s.status} title={s.status} />
+                      </span>
                     </div>
                   ))
+                ) : servers.length ? (
+                  <p className="muted small" style={{ margin: 0 }}>
+                    {t("No servers match this filter.")}
+                  </p>
                 ) : (
                   <p className="muted small" style={{ margin: 0 }}>
                     {t("No servers yet.")}
@@ -395,7 +546,7 @@ function Shell() {
                     <div className="ob-body">
                       <b>{t("Create a server")}</b>
                       <span className="muted small">
-                        {t("Choose Paper, Purpur, Fabric, Forge or NeoForge and a Minecraft version. CraftDock downloads the files from their official sources.")}
+                        {t("Choose Paper, Purpur, Vanilla, Fabric, Quilt, Forge or NeoForge and a Minecraft version. CraftDock downloads the files from their official sources.")}
                       </span>
                     </div>
                     <div className="ob-actions">
@@ -461,6 +612,7 @@ function Shell() {
                 onOpenSettings={openServerSettings}
                 onDeleteServer={deleteServer}
                 onEdit={(server, path) => setEditor({ server, path })}
+                onOpenServer={select}
               />
             )}
           </section>
@@ -533,6 +685,61 @@ function Shell() {
             </div>
           ))}
         </div>
+      )}
+
+      {appUpdate && (
+        <Modal className="big" onClose={() => dismissUpdate(false)}>
+          <div className="dh">
+            <h3 style={{ flex: 1, minWidth: 0, margin: 0 }}>
+              {t("CraftDock {version} is available", { version: appUpdate.version })}
+            </h3>
+            <button className="ghost" title={t("Close")} onClick={() => dismissUpdate(false)}>
+              <Icon name="x" size={20} />
+            </button>
+          </div>
+          <div className="db">
+            <p>
+              {appVersion
+                ? t("You are using version {current}. The new version {version} can be downloaded from GitHub.", {
+                    current: appVersion,
+                    version: appUpdate.version,
+                  })
+                : t("A new version of CraftDock can be downloaded from GitHub.")}
+            </p>
+            {appUpdate.date ? (
+              <p className="small muted">
+                {t("Published on {date}", { date: String(appUpdate.date).slice(0, 10) })}
+              </p>
+            ) : null}
+            {appUpdate.body ? (
+              <>
+                <b>{t("What's new")}</b>
+                <pre className="changelog">{appUpdate.body}</pre>
+              </>
+            ) : null}
+            <p className="small muted">
+              {t(
+                "CraftDock does not download updates by itself. Open the download page to get the new version and install it over the old one.",
+              )}
+            </p>
+            <div className="row" style={{ flexWrap: "wrap", marginTop: 12 }}>
+              <button
+                className="primary"
+                onClick={() => openUrl(LATEST_RELEASE_URL).catch((e) => toast(e.message, true))}
+              >
+                <Icon name="external" size={16} />
+                {t("Open download page")}
+              </button>
+              <button onClick={() => openUrl(CHANGELOG_URL).catch((e) => toast(e.message, true))}>
+                <Icon name="file" size={16} />
+                {t("See what changed")}
+              </button>
+              <span className="grow" />
+              <button onClick={() => dismissUpdate(false)}>{t("Later")}</button>
+              <button onClick={() => dismissUpdate(true)}>{t("Do not show this version again")}</button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {closePrompt && (

@@ -297,8 +297,31 @@ fn parse_modrinth_version(v: &Value) -> ApiResult<PluginInfo> {
 }
 
 /// Fetches one specific Modrinth version (used for pinned required dependencies).
+/// Version references (Modrinth IDs or Hangar version names such as `5.4.0+1.21`) are only used
+/// as URL path segments, so reject control characters, whitespace and slashes.
+fn sanitize_version_ref(raw: &str) -> ApiResult<String> {
+    let s = raw.trim();
+    if s.is_empty()
+        || s.len() > 80
+        || s == "."
+        || s == ".."
+        || s.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || c == '/'
+                || c == '\\'
+                || c == '?'
+                || c == '#'
+                || c == '%'
+        })
+    {
+        return Err(ApiError::new("Invalid version."));
+    }
+    Ok(s.to_string())
+}
+
 fn modrinth_version(core: &Core, vid: &str) -> ApiResult<(String, PluginInfo)> {
-    let vid = safe_id(vid)?;
+    let vid = sanitize_version_ref(vid)?;
     let url = format!("https://api.modrinth.com/v2/version/{}", urlencoding(&vid));
     let v = core.http_get_json(&url, 30)?;
     let project_id = v.get("project_id").and_then(|p| p.as_str()).unwrap_or("");
@@ -307,7 +330,35 @@ fn modrinth_version(core: &Core, vid: &str) -> ApiResult<(String, PluginInfo)> {
     Ok((project_id, info))
 }
 
-pub fn modrinth_latest(core: &Core, pid: &str, mc: &str, stype: &str) -> ApiResult<PluginInfo> {
+fn normalize_channel(raw: &str) -> ApiResult<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "release" => Ok("release"),
+        "beta" => Ok("beta"),
+        "alpha" => Ok("alpha"),
+        _ => Err(ApiError::new(
+            "Invalid release channel (use release, beta or alpha).",
+        )),
+    }
+}
+
+/// `release` accepts only stable releases, `beta` accepts releases and betas, `alpha` accepts all.
+fn channel_allows(channel: &str, version_type: &str) -> bool {
+    match channel {
+        "release" => version_type == "release",
+        "beta" => version_type == "release" || version_type == "beta",
+        _ => true,
+    }
+}
+
+fn modrinth_hangar_channel(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "release" => "release",
+        "beta" => "beta",
+        _ => "alpha",
+    }
+}
+
+fn modrinth_fetch_versions(core: &Core, pid: &str, mc: &str, stype: &str) -> ApiResult<Vec<Value>> {
     let pid = safe_id(pid)?;
     let loaders: Vec<&str> = if is_modded(stype) {
         mod_loaders(stype, mc)
@@ -325,7 +376,18 @@ pub fn modrinth_latest(core: &Core, pid: &str, mc: &str, stype: &str) -> ApiResu
         enc.finish()
     );
     let vers = core.http_get_json(&url, 30)?;
-    let arr = vers.as_array().map(|a| a.as_slice()).unwrap_or(&[]);
+    Ok(vers.as_array().cloned().unwrap_or_default())
+}
+
+pub fn modrinth_latest_channel(
+    core: &Core,
+    pid: &str,
+    mc: &str,
+    stype: &str,
+    channel: &str,
+) -> ApiResult<PluginInfo> {
+    let channel = normalize_channel(channel)?;
+    let arr = modrinth_fetch_versions(core, pid, mc, stype)?;
     if arr.is_empty() {
         return Err(ApiError::new(format!(
             "No version of this {} is compatible with Minecraft {mc}.",
@@ -334,9 +396,24 @@ pub fn modrinth_latest(core: &Core, pid: &str, mc: &str, stype: &str) -> ApiResu
     }
     let v = arr
         .iter()
-        .find(|x| x.get("version_type").and_then(|t| t.as_str()) == Some("release"))
-        .unwrap_or(&arr[0]);
+        .find(|x| {
+            let vt = x
+                .get("version_type")
+                .and_then(|t| t.as_str())
+                .unwrap_or("release");
+            channel_allows(channel, vt)
+        })
+        .ok_or_else(|| {
+            ApiError::new(format!(
+                "No {channel} version of this {} is compatible with Minecraft {mc}.",
+                noun(stype)
+            ))
+        })?;
     parse_modrinth_version(v)
+}
+
+pub fn modrinth_latest(core: &Core, pid: &str, mc: &str, stype: &str) -> ApiResult<PluginInfo> {
+    modrinth_latest_channel(core, pid, mc, stype, "release")
 }
 
 fn urlencoding(s: &str) -> String {
@@ -450,29 +527,7 @@ pub fn hangar_search(
     Ok(json!({ "total": total, "results": results }))
 }
 
-pub fn hangar_latest(core: &Core, slug: &str, mc: &str) -> ApiResult<PluginInfo> {
-    let slug = safe_id(slug)?;
-    let mut enc = UrlEnc::new(String::new());
-    enc.append_pair("platform", "PAPER")
-        .append_pair("limit", "1");
-    if !mc.is_empty() {
-        enc.append_pair("platformVersion", mc);
-    }
-    let url = format!(
-        "https://hangar.papermc.io/api/v1/projects/{}/versions?{}",
-        urlencoding(&slug),
-        enc.finish()
-    );
-    let d = core.http_get_json(&url, 30)?;
-    let results = d.get("result").and_then(|r| r.as_array());
-    let v = match results {
-        Some(arr) if !arr.is_empty() => &arr[0],
-        _ => {
-            return Err(ApiError::new(format!(
-                "No version of this plugin is compatible with Minecraft {mc}."
-            )))
-        }
-    };
+fn parse_hangar_version(v: &Value, slug: &str) -> ApiResult<PluginInfo> {
     let downloads = v
         .get("downloads")
         .and_then(|d| d.as_object())
@@ -524,6 +579,204 @@ pub fn hangar_latest(core: &Core, slug: &str, mc: &str) -> ApiResult<PluginInfo>
         hash: sha,
         deps: Vec::new(),
     })
+}
+
+fn hangar_versions_url(slug: &str, mc: &str, limit: u32) -> String {
+    let mut enc = UrlEnc::new(String::new());
+    enc.append_pair("platform", "PAPER")
+        .append_pair("limit", &limit.to_string());
+    if !mc.is_empty() {
+        enc.append_pair("platformVersion", mc);
+    }
+    format!(
+        "https://hangar.papermc.io/api/v1/projects/{}/versions?{}",
+        urlencoding(slug),
+        enc.finish()
+    )
+}
+
+fn hangar_fetch_list(core: &Core, slug: &str, mc: &str, limit: u32) -> ApiResult<Vec<Value>> {
+    let slug = safe_id(slug)?;
+    let d = core.http_get_json(&hangar_versions_url(&slug, mc, limit), 30)?;
+    Ok(d.get("result")
+        .and_then(|r| r.as_array())
+        .cloned()
+        .unwrap_or_default())
+}
+
+pub fn hangar_latest(core: &Core, slug: &str, mc: &str) -> ApiResult<PluginInfo> {
+    let slug = safe_id(slug)?;
+    let mut enc = UrlEnc::new(String::new());
+    enc.append_pair("platform", "PAPER")
+        .append_pair("limit", "1");
+    if !mc.is_empty() {
+        enc.append_pair("platformVersion", mc);
+    }
+    let url = format!(
+        "https://hangar.papermc.io/api/v1/projects/{}/versions?{}",
+        urlencoding(&slug),
+        enc.finish()
+    );
+    let d = core.http_get_json(&url, 30)?;
+    let results = d.get("result").and_then(|r| r.as_array());
+    let v = match results {
+        Some(arr) if !arr.is_empty() => &arr[0],
+        _ => {
+            return Err(ApiError::new(format!(
+                "No version of this plugin is compatible with Minecraft {mc}."
+            )))
+        }
+    };
+    parse_hangar_version(v, &slug)
+}
+
+fn hangar_latest_channel(
+    core: &Core,
+    slug: &str,
+    mc: &str,
+    channel: &str,
+) -> ApiResult<PluginInfo> {
+    let channel = normalize_channel(channel)?;
+    let slug = safe_id(slug)?;
+    let arr = hangar_fetch_list(core, &slug, mc, 25)?;
+    if arr.is_empty() {
+        return Err(ApiError::new(format!(
+            "No version of this plugin is compatible with Minecraft {mc}."
+        )));
+    }
+    let v = arr
+        .iter()
+        .find(|x| {
+            let ch = get_path(x, &["channel", "name"])
+                .and_then(|c| c.as_str())
+                .unwrap_or("Release");
+            let mapped = modrinth_hangar_channel(ch);
+            mapped == "release" && channel_allows(channel, "release")
+                || mapped == "beta" && channel_allows(channel, "beta")
+                || mapped == "alpha" && channel_allows(channel, "alpha")
+        })
+        .ok_or_else(|| {
+            ApiError::new(format!(
+                "No {channel} version of this plugin is compatible with Minecraft {mc}."
+            ))
+        })?;
+    parse_hangar_version(v, &slug)
+}
+
+fn hangar_version_info(core: &Core, slug: &str, version_name: &str) -> ApiResult<PluginInfo> {
+    let slug = safe_id(slug)?;
+    let vname = clean_text(version_name, 80);
+    if vname.is_empty() {
+        return Err(ApiError::new("Invalid version."));
+    }
+    let vname = sanitize_version_ref(&vname)?;
+    let url = format!(
+        "https://hangar.papermc.io/api/v1/projects/{}/versions/{}",
+        urlencoding(&slug),
+        urlencoding(&vname)
+    );
+    let d = core.http_get_json(&url, 30)?;
+    parse_hangar_version(&d, &slug)
+}
+
+fn latest_channel(
+    core: &Core,
+    source: &str,
+    pid: &str,
+    mc: &str,
+    stype: &str,
+    channel: &str,
+) -> ApiResult<PluginInfo> {
+    match source {
+        "modrinth" => modrinth_latest_channel(core, pid, mc, stype, channel),
+        "hangar" => {
+            if is_modded(stype) {
+                return Err(hangar_rejected());
+            }
+            hangar_latest_channel(core, pid, mc, channel)
+        }
+        _ => Err(ApiError::new("Unknown source.")),
+    }
+}
+
+/// Lists the compatible versions of a project filtered by release channel.
+pub fn list_versions(
+    core: &Core,
+    source: &str,
+    pid: &str,
+    mc: &str,
+    stype: &str,
+    channel: &str,
+    limit: usize,
+) -> ApiResult<Value> {
+    let channel = normalize_channel(channel)?;
+    let pid = safe_id(pid)?;
+    let mut items: Vec<Value> = Vec::new();
+    if source == "modrinth" {
+        let arr = modrinth_fetch_versions(core, &pid, mc, stype)?;
+        for v in &arr {
+            let vt = v
+                .get("version_type")
+                .and_then(|t| t.as_str())
+                .unwrap_or("release");
+            if !channel_allows(channel, vt) {
+                continue;
+            }
+            let files = v.get("files").and_then(|f| f.as_array());
+            let primary = files.and_then(|f| {
+                f.iter()
+                    .find(|x| x.get("primary").and_then(|p| p.as_bool()) == Some(true))
+                    .or_else(|| f.first())
+            });
+            items.push(json!({
+                "id": clean_value(v.get("id"), 64),
+                "version": clean_value(v.get("version_number"), 64),
+                "name": clean_value(v.get("name"), 120),
+                "type": clean_value(Some(&json!(vt)), 16),
+                "date": clean_value(v.get("date_published"), 40),
+                "downloads": v.get("downloads").and_then(|d| d.as_i64()).unwrap_or(0),
+                "filename": clean_value(primary.and_then(|f| f.get("filename")), 120),
+            }));
+            if items.len() >= limit {
+                break;
+            }
+        }
+    } else if source == "hangar" {
+        if is_modded(stype) {
+            return Err(hangar_rejected());
+        }
+        let arr = hangar_fetch_list(core, &pid, mc, 25)?;
+        for v in &arr {
+            let ch_name = get_path(v, &["channel", "name"])
+                .and_then(|c| c.as_str())
+                .unwrap_or("Release");
+            let mapped = modrinth_hangar_channel(ch_name);
+            if !channel_allows(channel, mapped) {
+                continue;
+            }
+            let dl = get_path(v, &["downloads", "PAPER"]).or_else(|| {
+                v.get("downloads")
+                    .and_then(|d| d.as_object())
+                    .and_then(|m| m.values().next())
+            });
+            items.push(json!({
+                "id": clean_value(v.get("name"), 80),
+                "version": clean_value(v.get("name"), 80),
+                "name": clean_value(v.get("name"), 120),
+                "type": mapped,
+                "channel": clean_text(ch_name, 30),
+                "date": clean_value(v.get("createdAt"), 40),
+                "downloads": 0,
+                "filename": clean_value(dl.and_then(|d| get_path(d, &["fileInfo", "name"])), 120),
+            }));
+            if items.len() >= limit {
+                break;
+            }
+        }
+    } else {
+        return Err(ApiError::new("Unknown source."));
+    }
+    Ok(json!({ "versions": items, "channel": channel }))
 }
 
 pub fn latest(
@@ -696,7 +949,33 @@ fn install_plugin_inner(
     }
     let info = match info_override {
         Some(i) => i,
-        None => latest(core, source, &pid, &mc_version, &stype)?,
+        None => {
+            let explicit_version = clean_text(&extra_string(extra, "version_id"), 64);
+            let has_channel = extra
+                .and_then(|m| m.get("channel"))
+                .and_then(|v| v.as_str())
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false);
+            if !explicit_version.is_empty() {
+                let vid = sanitize_version_ref(&explicit_version)?;
+                if source == "modrinth" {
+                    let (vpid, found) = modrinth_version(core, &vid)?;
+                    if vpid != pid {
+                        return Err(ApiError::new(
+                            "This version does not belong to the selected project.",
+                        ));
+                    }
+                    found
+                } else {
+                    hangar_version_info(core, &pid, &vid)?
+                }
+            } else if has_channel {
+                let channel_raw = extra_string(extra, "channel");
+                latest_channel(core, source, &pid, &mc_version, &stype, &channel_raw)?
+            } else {
+                latest(core, source, &pid, &mc_version, &stype)?
+            }
+        }
     };
     let fname = safe_jar(&info.filename)?;
     let key = format!("{source}:{pid}");
@@ -827,6 +1106,7 @@ fn install_plugin_inner(
                 url: project_url(source, &pid, &author),
                 version: truncate_chars(&clean_text(&info.version, 40), 40),
                 version_id: truncate_chars(&clean_text(&info.version_id, 64), 64),
+                pinned: old_meta.as_ref().map(|o| o.pinned).unwrap_or(false),
                 extra: new_extra,
             },
         );
@@ -915,7 +1195,12 @@ pub fn update_plugins(
         .plugins
         .values()
         .filter(|p| {
-            p.source != "local" && files.as_ref().map(|f| f.contains(&p.file)).unwrap_or(true)
+            // Pinned content is skipped by "Update all"; updating an explicit file still works.
+            p.source != "local"
+                && match &files {
+                    Some(f) => f.contains(&p.file),
+                    None => !p.pinned,
+                }
         })
         .cloned()
         .collect();
@@ -989,8 +1274,9 @@ pub fn check_updates(core: &Core, sdir: &Path) -> ApiResult<Map<String, Value>> 
             Ok(info) => json!({
                 "latest": info.version,
                 "update": info.version_id != p.version_id,
+                "pinned": p.pinned,
             }),
-            Err(e) => json!({ "error": e.to_string() }),
+            Err(e) => json!({ "error": e.to_string(), "pinned": p.pinned }),
         };
         (p.file.clone(), val)
     });
@@ -1060,6 +1346,7 @@ pub fn list_plugins(core: &Core, sdir: &Path) -> ApiResult<Value> {
             "icon": p.map(|x| x.icon.clone()).unwrap_or_default(),
             "author": p.map(|x| x.author.clone()).unwrap_or_default(),
             "url": p.map(|x| x.url.clone()).unwrap_or_default(),
+            "pinned": p.map(|x| x.pinned).unwrap_or(false),
         }));
     }
     Ok(json!({ "plugins": out }))
@@ -1214,6 +1501,7 @@ pub fn upload_plugin(core: &Core, sd: &Path, filename: &str, data: &[u8]) -> Api
             url: String::new(),
             version: String::new(),
             version_id: String::new(),
+            pinned: false,
             extra: extra_map,
         },
     );
@@ -1499,6 +1787,115 @@ pub fn plugin_config_folder(core: &Core, sdir: &Path, file: &str) -> ApiResult<V
         }
     }
     Ok(json!({ "folder": found }))
+}
+
+/// Pins or unpins an installed mod/plugin so "Update all" leaves it alone.
+pub fn set_pinned(core: &Core, sdir: &Path, file: &str, pinned: bool) -> ApiResult<bool> {
+    let f = safe_jar(file)?;
+    let sname = sdir
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let lock = core.server_lock(&sname);
+    let _g = lock.lock();
+    let mut mt = read_meta(sdir)?;
+    let key = find_meta_by_file(&mt, &f)
+        .map(|(k, _)| k.clone())
+        .ok_or_else(|| {
+            ApiError::not_found(format!("{} not found.", noun_title(&server_type_of(sdir))))
+        })?;
+    if let Some(p) = mt.plugins.get_mut(&key) {
+        p.pinned = pinned;
+    }
+    write_meta(sdir, &mt)?;
+    Ok(pinned)
+}
+
+/// Lists the required Modrinth dependencies (recursively) of a project/version before installing.
+pub fn preview_dependencies(
+    core: &Core,
+    sdir: &Path,
+    source: &str,
+    pid: &str,
+    version_id: Option<&str>,
+    channel: Option<&str>,
+) -> ApiResult<Value> {
+    if source != "modrinth" && source != "hangar" {
+        return Err(ApiError::new("Unknown source."));
+    }
+    let pid = safe_id(pid)?;
+    let meta = meta_lock_read(core, sdir)?;
+    let mc = meta.mc_version.clone();
+    let stype = normalize_type(&meta.server_type).unwrap_or_else(|_| "paper".to_string());
+    if source == "hangar" {
+        if is_modded(&stype) {
+            return Err(hangar_rejected());
+        }
+        return Ok(json!({ "dependencies": [] }));
+    }
+    let root = match version_id.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        Some(vid) => {
+            let vid = sanitize_version_ref(vid)?;
+            let (vpid, info) = modrinth_version(core, &vid)?;
+            if vpid != pid {
+                return Err(ApiError::new(
+                    "This version does not belong to the selected project.",
+                ));
+            }
+            info
+        }
+        None => modrinth_latest_channel(core, &pid, &mc, &stype, channel.unwrap_or("release"))?,
+    };
+    let mut out: Vec<Value> = Vec::new();
+    let mut visited: HashSet<String> = HashSet::new();
+    visited.insert(pid.clone());
+    let mut queue: Vec<ModDep> = root.deps.clone();
+    let mut qi = 0usize;
+    while qi < queue.len() && out.len() < 50 {
+        let dep = queue[qi].clone();
+        qi += 1;
+        let (dep_pid, resolved) = if let Some(vid) = &dep.version_id {
+            match modrinth_version(core, vid) {
+                Ok((dp, inf)) => (dp, Some(inf)),
+                Err(_) => match &dep.project_id {
+                    Some(dp) => (dp.clone(), None),
+                    None => continue,
+                },
+            }
+        } else if let Some(dp) = &dep.project_id {
+            (dp.clone(), None)
+        } else {
+            continue;
+        };
+        if !visited.insert(dep_pid.clone()) {
+            continue;
+        }
+        let info = match resolved {
+            Some(i) => i,
+            None => match modrinth_latest_channel(core, &dep_pid, &mc, &stype, "release") {
+                Ok(i) => i,
+                Err(_) => match modrinth_latest_channel(core, &dep_pid, &mc, &stype, "alpha") {
+                    Ok(i) => i,
+                    Err(_) => continue,
+                },
+            },
+        };
+        for child in &info.deps {
+            queue.push(child.clone());
+        }
+        let key = format!("modrinth:{dep_pid}");
+        let installed_entry = meta.plugins.get(&key);
+        let (title, _) = modrinth_project(core, &dep_pid);
+        out.push(json!({
+            "project_id": dep_pid,
+            "version_id": info.version_id,
+            "version": info.version,
+            "title": title,
+            "installed": installed_entry.is_some(),
+            "installed_version": installed_entry.map(|p| p.version.clone()).unwrap_or_default(),
+        }));
+    }
+    Ok(json!({ "dependencies": out }))
 }
 
 /// Allowed external links from the UI (EULA and project pages).

@@ -214,6 +214,9 @@ pub struct PluginMeta {
     pub version: String,
     #[serde(default)]
     pub version_id: String,
+    /// Pinned content is skipped by "Update all" so a working setup is not changed by accident.
+    #[serde(default)]
+    pub pinned: bool,
     #[serde(flatten, default)]
     pub extra: Map<String, Value>,
 }
@@ -263,6 +266,9 @@ pub struct Meta {
     /// Start the server again automatically after a crash.
     #[serde(default)]
     pub auto_restart_crash: bool,
+    /// RAM usage alert limit in MB (0 = off).
+    #[serde(default)]
+    pub ram_alert_mb: i64,
     #[serde(flatten, default)]
     pub extra: Map<String, Value>,
 }
@@ -310,6 +316,7 @@ impl Meta {
             jvm_flags: None,
             java_path: String::new(),
             auto_restart_crash: false,
+            ram_alert_mb: 0,
             extra: Map::new(),
         }
     }

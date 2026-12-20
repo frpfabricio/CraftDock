@@ -138,6 +138,8 @@ fn read_raw_props(sd: &Path) -> HashMap<String, String> {
 /// Editable server.properties options: key -> type, default and rule.
 enum PropRule {
     Str,
+    Url,
+    Sha1,
     Seed,
     Int(i64, i64),
     Enum(&'static [&'static str]),
@@ -156,25 +158,53 @@ fn prop_spec(key: &str) -> Option<(&'static str, PropRule)> {
             "easy",
             PropRule::Enum(&["peaceful", "easy", "normal", "hard"]),
         )),
+        "hardcore" => Some(("false", PropRule::Bool)),
         "pvp" => Some(("true", PropRule::Bool)),
+        "generate-structures" => Some(("true", PropRule::Bool)),
+        "level-type" => Some((
+            "minecraft:normal",
+            PropRule::Enum(&[
+                "normal",
+                "flat",
+                "large_biomes",
+                "amplified",
+                "single_biome_surface",
+                "minecraft:normal",
+                "minecraft:flat",
+                "minecraft:large_biomes",
+                "minecraft:amplified",
+                "minecraft:single_biome_surface",
+            ]),
+        )),
         "view-distance" => Some(("10", PropRule::Int(2, 32))),
         "white-list" => Some(("false", PropRule::Bool)),
         "allow-flight" => Some(("false", PropRule::Bool)),
         "level-seed" => Some(("", PropRule::Seed)),
+        "resource-pack" => Some(("", PropRule::Url)),
+        "resource-pack-sha1" => Some(("", PropRule::Sha1)),
+        "resource-pack-prompt" => Some(("", PropRule::Str)),
+        "require-resource-pack" => Some(("false", PropRule::Bool)),
         _ => None,
     }
 }
 
-const PROP_KEYS: [&str; 9] = [
+const PROP_KEYS: [&str; 16] = [
     "motd",
     "max-players",
     "gamemode",
     "difficulty",
+    "hardcore",
     "pvp",
+    "generate-structures",
+    "level-type",
     "view-distance",
     "white-list",
     "allow-flight",
     "level-seed",
+    "resource-pack",
+    "resource-pack-sha1",
+    "resource-pack-prompt",
+    "require-resource-pack",
 ];
 
 pub fn get_props(sd: &Path) -> Map<String, Value> {
@@ -395,6 +425,15 @@ impl Core {
         if let Some(v) = body.get("auto_restart_crash") {
             mt.auto_restart_crash = value_truthy(v);
         }
+        if let Some(v) = body.get("ram_alert_mb") {
+            let n = parse_int_value(v, "ram_alert_mb", 0, 65536)?;
+            if n > 0 && n < 128 {
+                return Err(ApiError::new(
+                    "The RAM alert limit must be 0 (off) or at least 128 MB.",
+                ));
+            }
+            mt.ram_alert_mb = n;
+        }
         for key in ["auto_restart_time", "auto_stop_time"] {
             if let Some(v) = body.get(key) {
                 let s = match v {
@@ -433,8 +472,125 @@ impl Core {
         let _ = fs::remove_dir_all(self.paths.auto_backups.join(name));
         self.running.lock().unwrap().remove(name);
         self.clear_diagnosis(name);
+        crate::history::remove_history(self, name);
         self.diag(&format!("Deleted server \"{name}\""));
         Ok(json!({ "ok": true }))
+    }
+
+    /// Clones a stopped server (settings, optional content and worlds) into a new server with a
+    /// fresh port. Useful to test a new Minecraft/mod version without risking the original.
+    pub fn duplicate_server(&self, name: &str, body: &Map<String, Value>) -> ApiResult<Value> {
+        let sd = self.sdir_of(name)?;
+        let new_name = match body.get("name") {
+            Some(Value::String(s)) => safe_name(s)?,
+            _ => {
+                return Err(ApiError::new(
+                    "Invalid name (use letters, numbers, spaces, - _ .).",
+                ))
+            }
+        };
+        let include_content = body
+            .get("include_content")
+            .map(value_truthy)
+            .unwrap_or(true);
+        let include_worlds = body.get("include_worlds").map(value_truthy).unwrap_or(true);
+        let srv = self.server_lock(name);
+        let _sg = srv.lock();
+        if self.status_of(name) != "stopped" {
+            return Err(ApiError::new("Stop the server before duplicating."));
+        }
+        fs::create_dir_all(&self.paths.data)?;
+        let new_sd = self.paths.data.join(&new_name);
+        if new_sd.exists() {
+            return Err(ApiError::new("A server with this name already exists."));
+        }
+        let mut mt = read_meta(&sd)?;
+        let stype = normalize_type(&mt.server_type).unwrap_or_else(|_| "paper".to_string());
+        let content_dir = content_folder(&stype).to_string();
+        let port = (mt.port.clamp(1024, 65535) as u16).saturating_add(1);
+        let free_port = suggest_free_port(port.max(1024)) as i64;
+        fn copy_tree(
+            src: &Path,
+            dst: &Path,
+            skip_top: &[&str],
+            content_dir: &str,
+            include_content: bool,
+            include_worlds: bool,
+        ) -> ApiResult<()> {
+            fs::create_dir_all(dst)?;
+            for entry in fs::read_dir(src)?.flatten() {
+                let p = entry.path();
+                if is_symlink(&p) {
+                    continue;
+                }
+                let fname = entry.file_name().to_string_lossy().to_string();
+                let low = fname.to_lowercase();
+                if skip_top.contains(&low.as_str()) {
+                    continue;
+                }
+                let ft = entry.file_type()?;
+                let target = dst.join(&fname);
+                if ft.is_dir() {
+                    if !include_content && fname.eq_ignore_ascii_case(content_dir) {
+                        continue;
+                    }
+                    if !include_worlds {
+                        let is_world = p.join("level.dat").is_file()
+                            || low.ends_with("_nether")
+                            || low.ends_with("_the_end");
+                        if is_world {
+                            continue;
+                        }
+                    }
+                    copy_tree(
+                        &p,
+                        &target,
+                        &[],
+                        content_dir,
+                        include_content,
+                        include_worlds,
+                    )?;
+                } else if ft.is_file() {
+                    fs::copy(&p, &target)?;
+                }
+            }
+            Ok(())
+        }
+        let skip = [
+            "meta.json",
+            "logs",
+            "crash-reports",
+            "cache",
+            "tmp",
+            "backups",
+            "debug",
+        ];
+        let copied = (|| -> ApiResult<()> {
+            copy_tree(
+                &sd,
+                &new_sd,
+                &skip,
+                &content_dir,
+                include_content,
+                include_worlds,
+            )?;
+            mt.name = new_name.clone();
+            mt.port = free_port;
+            write_meta(&new_sd, &mt)?;
+            set_props(
+                &new_sd,
+                &[("server-port".to_string(), free_port.to_string())],
+            )?;
+            Ok(())
+        })();
+        if let Err(e) = copied {
+            let _ = fs::remove_dir_all(&new_sd);
+            return Err(e);
+        }
+        self.diag(&format!(
+            "Duplicated server \"{name}\" as \"{new_name}\" (port {free_port})"
+        ));
+        Ok(json!({ "ok": true, "name": new_name, "port": free_port }))
     }
 
     pub fn save_props_for_server(
@@ -461,6 +617,41 @@ impl Core {
                         .collect();
                     let cleaned = truncate_chars(replaced.trim(), 120);
                     prop_escape(&cleaned)
+                }
+                PropRule::Url => {
+                    let raw = match v {
+                        Value::String(s) => s.trim().to_string(),
+                        Value::Null => String::new(),
+                        _ => return Err(ApiError::new(format!("Invalid value for {k}."))),
+                    };
+                    if raw.is_empty() {
+                        String::new()
+                    } else if raw.len() > 2048
+                        || raw.chars().any(|c| c.is_control() || c.is_whitespace())
+                        || !(raw.starts_with("https://") || raw.starts_with("http://"))
+                        || url::Url::parse(&raw).is_err()
+                    {
+                        return Err(ApiError::new(
+                            "Use a full http:// or https:// link for the resource pack.",
+                        ));
+                    } else {
+                        raw
+                    }
+                }
+                PropRule::Sha1 => {
+                    let raw = match v {
+                        Value::String(s) => s.trim().to_lowercase(),
+                        Value::Null => String::new(),
+                        _ => return Err(ApiError::new(format!("Invalid value for {k}."))),
+                    };
+                    if !raw.is_empty()
+                        && (raw.len() != 40 || !raw.chars().all(|c| c.is_ascii_hexdigit()))
+                    {
+                        return Err(ApiError::new(
+                            "The resource pack SHA-1 must have 40 hexadecimal characters (or be empty).",
+                        ));
+                    }
+                    raw
                 }
                 PropRule::Seed => {
                     let raw = match v {

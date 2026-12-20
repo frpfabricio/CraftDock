@@ -7,6 +7,7 @@ use std::time::Duration;
 use reqwest::blocking::Client;
 use reqwest::redirect::Policy;
 use serde_json::Value;
+use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha512};
 use url::{Host, Url};
 
@@ -233,6 +234,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 enum Hasher {
+    Sha1(Sha1),
     Sha256(Sha256),
     Sha512(Sha512),
 }
@@ -240,6 +242,7 @@ enum Hasher {
 impl Hasher {
     fn new(algo: &str) -> Option<Self> {
         match algo {
+            "sha1" => Some(Hasher::Sha1(Sha1::new())),
             "sha256" => Some(Hasher::Sha256(Sha256::new())),
             "sha512" => Some(Hasher::Sha512(Sha512::new())),
             _ => None,
@@ -247,12 +250,14 @@ impl Hasher {
     }
     fn update(&mut self, data: &[u8]) {
         match self {
+            Hasher::Sha1(h) => h.update(data),
             Hasher::Sha256(h) => h.update(data),
             Hasher::Sha512(h) => h.update(data),
         }
     }
     fn finish(self) -> String {
         match self {
+            Hasher::Sha1(h) => hex(&h.finalize()),
             Hasher::Sha256(h) => hex(&h.finalize()),
             Hasher::Sha512(h) => hex(&h.finalize()),
         }
@@ -397,7 +402,7 @@ impl Transport for HttpTransport {
     ) -> ApiResult<()> {
         validate_remote_url(url)?;
         if let (Some(a), Some(_)) = (algo, expected) {
-            if a != "sha256" && a != "sha512" {
+            if a != "sha1" && a != "sha256" && a != "sha512" {
                 return Err(ApiError::new("Unsupported checksum algorithm."));
             }
         }

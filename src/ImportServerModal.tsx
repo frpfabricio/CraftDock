@@ -17,6 +17,8 @@ const TYPE_KEYS: Record<string, TKey> = {
   fabric: "Fabric (mods)",
   forge: "Forge (mods)",
   neoforge: "NeoForge (mods)",
+  quilt: "Quilt (mods)",
+  vanilla: "Vanilla (official)",
 };
 
 export function ImportServerModal({

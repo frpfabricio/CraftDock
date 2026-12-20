@@ -91,8 +91,16 @@ export function ContentTab({
       st.upd = r.updates || {};
       st.updAt = Date.now();
       if (manual) {
-        const n = Object.values(st.upd).filter((x) => x.update).length;
-        toast(n ? t("{n} update(s) available.", { n }) : t("Everything is up to date."));
+        const ups = Object.values(st.upd).filter((x) => x.update);
+        const n = ups.filter((x) => !x.pinned).length;
+        const pinnedN = ups.length - n;
+        toast(
+          n
+            ? t("{n} update(s) available.", { n })
+            : pinnedN
+              ? t("Updates available only for pinned projects: {n}. Unpin them to include them in Update all.", { n: pinnedN })
+              : t("Everything is up to date."),
+        );
       }
     } catch (e: any) {
       if (manual) toast(e.message, true);
@@ -162,7 +170,8 @@ export function ContentTab({
   };
 
   const shown = filtered();
-  const nUpd = Object.values(st.upd).filter((x) => x.update).length;
+  const nUpd = Object.values(st.upd).filter((x) => x.update && !x.pinned).length;
+  const anyPinned = list.some((p) => p.pinned);
   const selN = st.sel.size;
   const allChecked = shown.length > 0 && shown.every((p) => st.sel.has(p.file));
 
@@ -179,7 +188,7 @@ export function ContentTab({
 
   const updateAll = async () => {
     const files = Object.entries(st.upd)
-      .filter(([, x]) => x.update)
+      .filter(([, x]) => x.update && !x.pinned)
       .map(([f]) => f);
     await act(
       () => api.post(U("plugins/update"), { files }),
@@ -233,6 +242,14 @@ export function ContentTab({
     await act(
       () => api.post(U("plugins/update"), { files: [p.file] }),
       (r: any) => r.results.map((x: any) => `${x.title}: ${x.status}`).join("\n"),
+    );
+    await checkUpd(false);
+  };
+
+  const rowPin = async (p: InstalledPlugin) => {
+    await act(
+      () => api.post(U("plugins/pin"), { file: p.file, pinned: !p.pinned }),
+      (r: any) => (r.pinned ? t("Pinned: {title}", { title: p.title }) : t("Unpinned: {title}", { title: p.title })),
     );
     await checkUpd(false);
   };
@@ -358,6 +375,11 @@ export function ContentTab({
   const menuItems = (p: InstalledPlugin): MenuItem[] => [
     ...(p.source !== "local"
       ? [
+          {
+            label: p.pinned ? t("Unpin (allow Update all)") : t("Pin this version (skip Update all)"),
+            icon: "lock" as const,
+            onClick: () => rowPin(p),
+          },
           {
             label: t("View changelog"),
             icon: "file" as const,
@@ -534,8 +556,12 @@ export function ContentTab({
                         <b>{p.title}</b>
                         {p.author ? <div className="small muted">{t("by {author}", { author: p.author })}</div> : null}
                         {u?.update ? (
-                          <div className="badge up">{t("New version: {latest}", { latest: u.latest || "" })}</div>
+                          <div className="badge up">
+                            {t("New version: {latest}", { latest: u.latest || "" })}
+                            {p.pinned ? " · " + t("pinned") : ""}
+                          </div>
                         ) : null}
+                        {p.pinned ? <div className="badge pin">{t("Pinned")}</div> : null}
                       </div>
                     </div>
                   </td>
@@ -556,6 +582,15 @@ export function ContentTab({
                         <Icon name="swap" size={18} />
                       </button>
                     ) : null}
+                    {p.source !== "local" ? (
+                      <button
+                        className={"ghost pinbtn" + (p.pinned ? " on" : "")}
+                        title={p.pinned ? t("Unpin (allow Update all)") : t("Pin this version (skip Update all)")}
+                        onClick={() => rowPin(p)}
+                      >
+                        <Icon name="lock" size={16} />
+                      </button>
+                    ) : null}
                     <Toggle
                       checked={p.enabled}
                       title={p.enabled ? t("Enabled (click to disable)") : t("Disabled (click to enable)")}
@@ -572,6 +607,13 @@ export function ContentTab({
           </tbody>
         </table>
       )}
+      {anyPinned ? (
+        <p className="small muted" style={{ marginTop: 10 }}>
+          {t(
+            "Pinned projects stay on their current version when you click Update all. Use the update button on the row to update one anyway.",
+          )}
+        </p>
+      ) : null}
 
       {changelog && (
         <Modal className="big" onClose={() => setChangelog(null)}>

@@ -6,12 +6,14 @@ mod customize;
 mod dashboard;
 mod error;
 mod files;
+mod history;
 mod import;
 mod java;
 mod modcheck;
 mod monitor;
 mod mrpack;
 mod net;
+mod packs;
 #[cfg(test)]
 mod paper;
 mod paths;
@@ -26,6 +28,7 @@ mod tests;
 mod update_assist;
 mod util;
 mod win;
+mod worldtools;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -319,6 +322,11 @@ impl Core {
                 };
                 return self.change_version(&name, &new);
             }
+            ("duplicate", "POST") => return self.duplicate_server(&name, body_ref),
+            ("history", "GET") => {
+                let range = qs_get(qs, "range", "day");
+                return history::server_history(self, &name, range);
+            }
             ("properties", "GET") => {
                 return Ok(json!({ "props": server::get_props(&sd) }));
             }
@@ -545,9 +553,30 @@ impl Core {
             ("worlds", "GET") if sub.is_empty() => {
                 return files::worlds_list(&sd);
             }
+            ("worlds", "GET") if sub == "details" => {
+                return worldtools::worlds_details(&sd);
+            }
             ("worlds", "POST") if sub == "delete" => {
                 files::world_delete(self, &name, &sd, body_ref.get("name"))?;
                 return Ok(json!({ "ok": true }));
+            }
+            ("worlds", "POST") if sub == "gameplay" => {
+                return worldtools::set_world_gameplay(self, &name, &sd, body_ref);
+            }
+            ("worlds", "POST") if sub == "delete-dimension" => {
+                return worldtools::delete_world_dimension(self, &name, &sd, body_ref);
+            }
+            ("packs", "GET") if sub.is_empty() => {
+                return packs::packs_list(self, &sd);
+            }
+            ("packs", "POST") if sub == "toggle" => {
+                return packs::toggle_pack(self, &name, &sd, body_ref);
+            }
+            ("packs", "POST") if sub == "delete" => {
+                return packs::delete_pack(self, &name, &sd, body_ref);
+            }
+            ("packs", "POST") if sub == "resourcepack" => {
+                return packs::set_resourcepack_config(self, &name, &sd, body_ref);
             }
             ("share", "GET") if sub.is_empty() => {
                 return players::share_info(self, &name, &sd);
@@ -566,6 +595,59 @@ impl Core {
             }
             ("plugins", "GET") if sub.is_empty() => {
                 return list_plugins(self, &sd);
+            }
+            ("plugins", "GET") if sub == "versions" => {
+                let source = qs_get(qs, "source", "modrinth");
+                if source != "modrinth" && source != "hangar" {
+                    return Err(ApiError::new("Unknown source."));
+                }
+                let pid = safe_id(qs_get(qs, "id", ""))?;
+                let channel = qs_get(qs, "channel", "release");
+                let limit =
+                    parse_int_value(&json!(qs_get(qs, "limit", "25")), "limit", 1, 50)? as usize;
+                let meta = crate::paths::read_meta(&sd)?;
+                let stype = crate::servertypes::normalize_type(&meta.server_type)
+                    .unwrap_or_else(|_| "paper".to_string());
+                return plugins::list_versions(
+                    self,
+                    source,
+                    &pid,
+                    &meta.mc_version,
+                    &stype,
+                    channel,
+                    limit,
+                );
+            }
+            ("plugins", "POST") if sub == "dependencies" => {
+                let source = body_str(Some(body_ref), "source").unwrap_or("");
+                if source != "modrinth" && source != "hangar" {
+                    return Err(ApiError::new("Unknown source."));
+                }
+                let pid = match body_ref.get("id") {
+                    Some(Value::String(s)) => safe_id(s)?,
+                    _ => return Err(ApiError::new("Invalid project ID.")),
+                };
+                let version_id = match body_ref.get("version_id") {
+                    Some(Value::String(s)) if !s.trim().is_empty() => Some(s.as_str()),
+                    _ => None,
+                };
+                let channel = match body_ref.get("channel") {
+                    Some(Value::String(s)) if !s.trim().is_empty() => Some(s.as_str()),
+                    _ => None,
+                };
+                return plugins::preview_dependencies(self, &sd, source, &pid, version_id, channel);
+            }
+            ("plugins", "POST") if sub == "pin" => {
+                let file = match body_ref.get("file") {
+                    Some(Value::String(s)) => s.as_str(),
+                    _ => return Err(ApiError::new("Invalid file name.")),
+                };
+                let pinned = body_ref
+                    .get("pinned")
+                    .map(crate::core::value_truthy)
+                    .unwrap_or(false);
+                let result = plugins::set_pinned(self, &sd, file, pinned)?;
+                return Ok(json!({ "pinned": result }));
             }
             ("plugins", "POST") if sub == "install" => {
                 let source = body_str(Some(body_ref), "source").unwrap_or("");
@@ -782,6 +864,44 @@ async fn upload_plugin(
 }
 
 #[tauri::command]
+async fn upload_pack(state: State<'_, Arc<Core>>, request: Request<'_>) -> Result<Value, ApiError> {
+    let server = decode_header(request.headers(), "x-server");
+    let kind = decode_header(request.headers(), "x-kind");
+    let filename = decode_header(request.headers(), "x-filename");
+    let data: Vec<u8> = match request.body() {
+        InvokeBody::Raw(b) => b.clone(),
+        _ => return Err(ApiError::new("Invalid upload.")),
+    };
+    let core = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let sd = core.sdir_of(&server)?;
+        packs::upload_pack(&core, &sd, &kind, &filename, &data)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Task failed: {e}")))?
+}
+
+#[tauri::command]
+async fn upload_world_zip(
+    state: State<'_, Arc<Core>>,
+    request: Request<'_>,
+) -> Result<Value, ApiError> {
+    let server = decode_header(request.headers(), "x-server");
+    let filename = decode_header(request.headers(), "x-filename");
+    let data: Vec<u8> = match request.body() {
+        InvokeBody::Raw(b) => b.clone(),
+        _ => return Err(ApiError::new("Invalid upload.")),
+    };
+    let core = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let sd = core.sdir_of(&server)?;
+        worldtools::world_import_zip(&core, &server, &sd, &filename, &data)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Task failed: {e}")))?
+}
+
+#[tauri::command]
 async fn upload_server_zip(
     state: State<'_, Arc<Core>>,
     request: Request<'_>,
@@ -884,6 +1004,8 @@ pub fn run() {
             api,
             upload_file,
             upload_plugin,
+            upload_pack,
+            upload_world_zip,
             upload_server_zip,
             confirm_close
         ])

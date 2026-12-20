@@ -538,7 +538,7 @@ pub fn files_search(sd: &Path, query: &str) -> ApiResult<Value> {
     Ok(json!({ "results": out, "truncated": truncated }))
 }
 
-fn extract_zip_to(zip_path: &Path, stage: &Path) -> ApiResult<usize> {
+pub(crate) fn extract_zip_to(zip_path: &Path, stage: &Path) -> ApiResult<usize> {
     let file = File::open(zip_path)?;
     let mut archive =
         ZipArchive::new(file).map_err(|e| ApiError::new(format!("Invalid ZIP file: {e}")))?;
@@ -800,7 +800,7 @@ pub fn file_upload(sd: &Path, parent_rel: &str, filename: &str, data: &[u8]) -> 
     Ok(json!({ "ok": true }))
 }
 
-fn dir_size(path: &Path) -> u64 {
+pub(crate) fn dir_size(path: &Path) -> u64 {
     let mut total: u64 = 0;
     let mut stack: Vec<PathBuf> = vec![path.to_path_buf()];
     while let Some(cur) = stack.pop() {

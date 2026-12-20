@@ -5,7 +5,7 @@ import { useI18n } from "./i18n";
 import type { PanelState } from "./state";
 import type { Diagnosis, ExportResult, ServerIcon, ServerListEntry, ServerMeta, ServerStats, UpdateCheck, UpdateInstallResult } from "./types";
 import { typeLabel } from "./types";
-import { MenuButton, useAsk, useRun, useToast } from "./ui";
+import { MenuButton, Modal, useAsk, useRun, useToast } from "./ui";
 import { enc, fmtSize, fmtUptime } from "./utils";
 import { ContentTab } from "./tabs/ContentTab";
 import { BrowseView } from "./tabs/BrowseView";
@@ -15,14 +15,18 @@ import { WorldsTab } from "./tabs/WorldsTab";
 import { BackupsTab } from "./tabs/BackupsTab";
 import { ConsoleTab } from "./tabs/ConsoleTab";
 import { ShareTab } from "./tabs/ShareTab";
+import { PacksTab } from "./tabs/PacksTab";
+import { HistoryTab } from "./tabs/HistoryTab";
 
-export type TabKey = "content" | "players" | "files" | "worlds" | "backups" | "logs" | "share";
+export type TabKey = "content" | "players" | "files" | "worlds" | "packs" | "history" | "backups" | "logs" | "share";
 
 const TABS: [TabKey, string, IconName][] = [
   ["content", "Content", "box"],
   ["players", "Players", "cube"],
   ["files", "Files", "folder"],
   ["worlds", "Worlds", "globe"],
+  ["packs", "Packs", "package"],
+  ["history", "History", "chart"],
   ["backups", "Backups", "download"],
   ["logs", "Console", "file"],
   ["share", "Share", "external"],
@@ -40,6 +44,7 @@ interface Props {
   onOpenSettings: (page: string) => void;
   onDeleteServer: () => Promise<boolean>;
   onEdit: (server: string, path: string) => void;
+  onOpenServer: (name: string) => void;
 }
 
 export function ServerPanel({
@@ -54,6 +59,7 @@ export function ServerPanel({
   onOpenSettings,
   onDeleteServer,
   onEdit,
+  onOpenServer,
 }: Props) {
   const toast = useToast();
   const ask = useAsk();
@@ -72,6 +78,11 @@ export function ServerPanel({
   const [upd, setUpd] = useState<UpdateCheck | null>(null);
   const [checkingUpd, setCheckingUpd] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const [dupOpen, setDupOpen] = useState(false);
+  const [dupName, setDupName] = useState("");
+  const [dupContent, setDupContent] = useState(true);
+  const [dupWorlds, setDupWorlds] = useState(true);
+  const [dupBusy, setDupBusy] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -233,6 +244,37 @@ export function ServerPanel({
     api.post(U("open-folder"), { which }).catch((e) => toast(e.message, true));
   };
 
+  const openDuplicate = () => {
+    setDupName(`${meta.name}-copy`);
+    setDupContent(true);
+    setDupWorlds(true);
+    setDupOpen(true);
+  };
+
+  const doDuplicate = async () => {
+    const name = dupName.trim();
+    if (!name) {
+      toast(t("Enter a server name."), true);
+      return;
+    }
+    setDupBusy(true);
+    try {
+      const r = await api.post<{ ok: boolean; name: string; port: number }>(U("duplicate"), {
+        name,
+        include_content: dupContent,
+        include_worlds: dupWorlds,
+      });
+      toast(t("Server duplicated as {name} (port {port}).", { name: r.name, port: r.port }));
+      setDupOpen(false);
+      await refreshList(true);
+      onOpenServer(r.name);
+    } catch (e: any) {
+      toast(e.message, true);
+    } finally {
+      setDupBusy(false);
+    }
+  };
+
   const toggleEula = async (checked: boolean) => {
     await runBg(() => api.put(U(""), { eula: checked }));
     onReload();
@@ -313,6 +355,12 @@ export function ServerPanel({
             },
             { label: t("Open server folder"), icon: "folder", onClick: () => openFolder("server") },
             { label: t("Export server (.zip)"), icon: "download", onClick: doExport },
+            {
+              label: t("Duplicate server (copy settings)"),
+              icon: "copy",
+              disabled: running || busy || dupBusy,
+              onClick: openDuplicate,
+            },
             { label: t("Open backups folder"), icon: "download", onClick: () => openFolder("backups") },
             {
               label: t("Delete server"),
@@ -469,7 +517,17 @@ export function ServerPanel({
           />
         )}
         {tab === "worlds" && (
-          <WorldsTab key={`worlds:${panelGen}`} cur={cur} meta={meta} onReload={onReload} />
+          <WorldsTab
+            key={`worlds:${panelGen}`}
+            cur={cur}
+            meta={meta}
+            onReload={onReload}
+            onOpenSettings={onOpenSettings}
+          />
+        )}
+        {tab === "packs" && <PacksTab key={`packs:${panelGen}`} cur={cur} meta={meta} />}
+        {tab === "history" && (
+          <HistoryTab key={`history:${panelGen}`} cur={cur} meta={meta} onReload={onReload} />
         )}
         {tab === "backups" && (
           <BackupsTab
@@ -483,6 +541,69 @@ export function ServerPanel({
         {tab === "logs" && <ConsoleTab key={`logs:${panelGen}`} cur={cur} meta={meta} S={S} />}
         {tab === "share" && <ShareTab key={`share:${panelGen}`} cur={cur} meta={meta} />}
       </div>
+
+      {dupOpen && (
+        <Modal className="compact" onClose={() => (dupBusy ? undefined : setDupOpen(false))}>
+          <div className="dh">
+            <h3 style={{ flex: 1, minWidth: 0, margin: 0 }}>{t("Duplicate server")}</h3>
+            <button className="ghost" title={t("Close")} disabled={dupBusy} onClick={() => setDupOpen(false)}>
+              <Icon name="x" size={20} />
+            </button>
+          </div>
+          <div className="db">
+            <p className="small muted" style={{ marginTop: 0 }}>
+              {t(
+                "Creates a copy of this server to test a new version or a new setup without touching the original. The copy is stopped, gets a new free port and never copies logs, cache or backups.",
+              )}
+            </p>
+            <label style={{ display: "block", marginBottom: 12 }}>
+              <span className="small muted">{t("Name of the copy")}</span>
+              <input
+                autoFocus
+                value={dupName}
+                onChange={(e) => setDupName(e.target.value)}
+                maxLength={64}
+                style={{ width: "100%", marginTop: 4 }}
+                disabled={dupBusy}
+                placeholder={t("e.g. My server - test")}
+              />
+            </label>
+            <label className="row" style={{ gap: 8, marginBottom: 8 }}>
+              <input
+                type="checkbox"
+                checked={dupContent}
+                onChange={(e) => setDupContent(e.target.checked)}
+                disabled={dupBusy}
+              />
+              <span>
+                {t("Copy mods/plugins and their configs")}
+                <span className="small muted"> — {t("uncheck to start clean with only the server settings")}</span>
+              </span>
+            </label>
+            <label className="row" style={{ gap: 8, marginBottom: 12 }}>
+              <input
+                type="checkbox"
+                checked={dupWorlds}
+                onChange={(e) => setDupWorlds(e.target.checked)}
+                disabled={dupBusy}
+              />
+              <span>
+                {t("Copy worlds")}
+                <span className="small muted"> — {t("uncheck for a fresh new world")}</span>
+              </span>
+            </label>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button disabled={dupBusy} onClick={() => setDupOpen(false)}>
+                {t("Cancel")}
+              </button>
+              <button className="primary" disabled={dupBusy} onClick={doDuplicate}>
+                <Icon name="copy" size={16} />
+                {dupBusy ? t("Duplicating…") : t("Duplicate")}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </>
   );
 }

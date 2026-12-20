@@ -738,9 +738,9 @@ async function main() {
   await clickByText(".srv", "E2E Import", "select imported server");
   await waitText(".head h3", "E2E Import", "server panel title");
   await waitText(".head .sub", "Paper 1.21.4", "server panel type/version");
-  await waitFor(`document.querySelectorAll(".tabs .tab").length === 7`, "7 server tabs");
+  await waitFor(`document.querySelectorAll(".tabs .tab").length === 9`, "9 server tabs");
   const enTabs = await evaluate(`[...document.querySelectorAll(".tabs .tab")].map((e) => e.textContent.trim())`);
-  eq(enTabs.join("|"), "Content|Players|Files|Worlds|Backups|Console|Share", "English tab labels");
+  eq(enTabs.join("|"), "Content|Players|Files|Worlds|Packs|History|Backups|Console|Share", "English tab labels");
   await waitText(".head", "Download Paper", "Download Paper button");
 
   await clickByText(".tabs .tab", "Worlds", "open Worlds tab");
@@ -868,9 +868,9 @@ async function main() {
 
   await clickByText(".srv", "E2E Import", "select imported server (pt)");
   await waitText(".head h3", "E2E Import", "server panel title (pt)");
-  await waitFor(`document.querySelectorAll(".tabs .tab").length === 7`, "7 server tabs (pt)");
+  await waitFor(`document.querySelectorAll(".tabs .tab").length === 9`, "9 server tabs (pt)");
   const ptTabs = await evaluate(`[...document.querySelectorAll(".tabs .tab")].map((e) => e.textContent.trim())`);
-  eq(ptTabs.join("|"), "Conteúdo|Jogadores|Arquivos|Mundos|Backups|Console|Compartilhar", "Portuguese tab labels");
+  eq(ptTabs.join("|"), "Conteúdo|Jogadores|Arquivos|Mundos|Pacotes|Histórico|Backups|Console|Compartilhar", "Portuguese tab labels");
   await waitText(".head", "Baixar Paper", "Portuguese Download Paper button");
 
   await clickByText(".tabs .tab", "Mundos", "open Worlds tab (pt)");

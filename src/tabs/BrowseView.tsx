@@ -1,11 +1,26 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../icons";
-import { useI18n } from "../i18n";
+import { useI18n, type TKey } from "../i18n";
 import type { PanelState } from "../state";
-import { isModded, typeLabel, type InstalledPlugin, type SearchResult, type ServerMeta } from "../types";
-import { PicIcon, useRun, useToast } from "../ui";
+import {
+  isModded,
+  typeLabel,
+  type DependencyPreview,
+  type InstalledPlugin,
+  type PluginVersion,
+  type ReleaseChannel,
+  type SearchResult,
+  type ServerMeta,
+} from "../types";
+import { Modal, PicIcon, useRun, useToast } from "../ui";
 import { enc, fmtNum, pageList, timeAgo } from "../utils";
+
+const CHANNELS: { id: ReleaseChannel; label: TKey; desc: TKey }[] = [
+  { id: "release", label: "Release", desc: "Tested and stable. Recommended for normal use." },
+  { id: "beta", label: "Beta", desc: "Newer features that are still being tested." },
+  { id: "alpha", label: "Alpha", desc: "Experimental builds that may break." },
+];
 
 export function BrowseView({
   cur,
@@ -32,6 +47,15 @@ export function BrowseView({
   const [searching, setSearching] = useState(true);
   const [searchErr, setSearchErr] = useState<string | null>(null);
   const [installing, setInstalling] = useState<string | null>(null);
+  const [pick, setPick] = useState<SearchResult | null>(null);
+  const [channel, setChannel] = useState<ReleaseChannel>("release");
+  const [versions, setVersions] = useState<PluginVersion[]>([]);
+  const [verSel, setVerSel] = useState("");
+  const [loadingVer, setLoadingVer] = useState(false);
+  const [verErr, setVerErr] = useState<string | null>(null);
+  const [deps, setDeps] = useState<DependencyPreview[]>([]);
+  const [depsLoading, setDepsLoading] = useState(false);
+  const [depsErr, setDepsErr] = useState<string | null>(null);
   const [qInput, setQInput] = useState(b.q);
   const [, force] = useReducer((x: number) => x + 1, 0);
   const reqIdRef = useRef(0);
@@ -101,25 +125,93 @@ export function BrowseView({
     }, 350);
   };
 
-  const install = async (r: SearchResult) => {
+  const openPicker = (r: SearchResult) => {
+    setPick(r);
+    setChannel("release");
+    setVerSel("");
+    setVersions([]);
+    setVerErr(null);
+    setDeps([]);
+    setDepsErr(null);
+  };
+
+  useEffect(() => {
+    if (!pick) return;
+    let alive = true;
+    setLoadingVer(true);
+    setVerErr(null);
+    api
+      .get<{ versions: PluginVersion[] }>(U("plugins/versions"), {
+        source: pick.source,
+        id: pick.id,
+        channel,
+        limit: 30,
+      })
+      .then((r) => {
+        if (!alive) return;
+        setVersions(r.versions || []);
+        setLoadingVer(false);
+      })
+      .catch((e: any) => {
+        if (!alive) return;
+        setVersions([]);
+        setVerErr(e.message);
+        setLoadingVer(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [pick, channel, cur]);
+
+  useEffect(() => {
+    if (!pick) return;
+    let alive = true;
+    setDepsLoading(true);
+    setDepsErr(null);
+    const body: Record<string, unknown> = { source: pick.source, id: pick.id, channel };
+    if (verSel) body.version_id = verSel;
+    api
+      .post<{ dependencies: DependencyPreview[] }>(U("plugins/dependencies"), body)
+      .then((r) => {
+        if (!alive) return;
+        setDeps(r.dependencies || []);
+        setDepsLoading(false);
+      })
+      .catch((e: any) => {
+        if (!alive) return;
+        setDeps([]);
+        setDepsErr(e.message);
+        setDepsLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [pick, channel, verSel, cur]);
+
+  const installPicked = async () => {
+    if (!pick) return;
+    const r = pick;
     const key = r.source + ":" + r.id;
     setInstalling(key);
     try {
+      const body: Record<string, unknown> = {
+        source: r.source,
+        id: r.id,
+        title: r.title,
+        icon: r.icon || "",
+        author: r.author,
+        channel,
+      };
+      if (verSel) body.version_id = verSel;
       const out = await run(
-        () =>
-          api.post(U("plugins/install"), {
-            source: r.source,
-            id: r.id,
-            title: r.title,
-            icon: r.icon || "",
-            author: r.author,
-          }),
+        () => api.post(U("plugins/install"), body),
         (o: any) =>
           t("{title} {version} installed", { title: o.title, version: o.version }) +
           (o.notes && o.notes.length ? "\n" + o.notes.join("\n") : ""),
       );
       if (out) {
         await loadInstalled();
+        if (aliveRef.current) setPick(null);
         if (aliveRef.current && meta.status !== "stopped") {
           toast(t(modded ? "Restart the server to load the mod." : "Restart the server to load the plugin."));
         }
@@ -130,6 +222,9 @@ export function BrowseView({
       if (aliveRef.current) setInstalling(null);
     }
   };
+
+  const selectedVersion = versions.find((v) => v.id === verSel) || null;
+  const channelInfo = CHANNELS.find((c) => c.id === channel) || CHANNELS[0];
 
   const pages = Math.ceil(last.total / b.limit);
   const pager = () =>
@@ -290,12 +385,18 @@ export function BrowseView({
               </div>
               <div className="pside">
                 {isIn ? (
-                  <span className="ibadge">
-                    <Icon name="check" size={14} />
-                    {t("Installed")}
-                  </span>
+                  <>
+                    <span className="ibadge">
+                      <Icon name="check" size={14} />
+                      {t("Installed")}
+                    </span>
+                    <button disabled={installing === key} onClick={() => openPicker(r)}>
+                      <Icon name="swap" size={14} />
+                      {t("Change version")}
+                    </button>
+                  </>
                 ) : (
-                  <button className="primary" disabled={installing === key} onClick={() => install(r)}>
+                  <button className="primary" disabled={installing === key} onClick={() => openPicker(r)}>
                     <Icon name="download" size={16} />
                     {t("Install")}
                   </button>
@@ -326,6 +427,134 @@ export function BrowseView({
         </p>
       )}
       {!searching && !searchErr && <div className="pager" style={{ margin: "12px 0" }}>{pager()}</div>}
+
+      {pick && (
+        <Modal className="big" onClose={() => (installing ? undefined : setPick(null))}>
+          <div className="dh">
+            <PicIcon url={pick.icon} title={pick.title} />
+            <h3 style={{ flex: 1, minWidth: 0, margin: 0 }}>{pick.title}</h3>
+            <button className="ghost" title={t("Close")} disabled={!!installing} onClick={() => setPick(null)}>
+              <Icon name="x" size={20} />
+            </button>
+          </div>
+          <div className="db">
+            <p className="small muted" style={{ marginTop: 0 }}>
+              {t("Choose which version to install on {name}.", { name: meta.name })}
+            </p>
+
+            <b>{t("Release channel")}</b>
+            <div className="row" style={{ margin: "6px 0 4px" }}>
+              <div className="seg">
+                {CHANNELS.map((c) => (
+                  <button
+                    key={c.id}
+                    className={channel === c.id ? "on" : ""}
+                    disabled={!!installing}
+                    onClick={() => {
+                      setChannel(c.id);
+                      setVerSel("");
+                    }}
+                  >
+                    {t(c.label)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className="small muted" style={{ margin: "0 0 12px" }}>
+              {t(channelInfo.desc)}
+            </p>
+
+            <b>{t("Version")}</b>
+            <div style={{ margin: "6px 0 4px" }}>
+              {loadingVer ? (
+                <span className="small muted">{t("Loading versions…")}</span>
+              ) : verErr ? (
+                <p className="warnbox small">{verErr}</p>
+              ) : (
+                <select
+                  value={verSel}
+                  style={{ width: "100%" }}
+                  disabled={!!installing}
+                  onChange={(e) => setVerSel(e.target.value)}
+                >
+                  <option value="">
+                    {t("Latest {channel} version", { channel: t(channelInfo.label).toLowerCase() })}
+                  </option>
+                  {versions.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.version} · {t(CHANNELS.find((c) => c.id === v.type)?.label || "Release")}
+                      {v.date ? " · " + String(v.date).slice(0, 10) : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            {!loadingVer && !verErr && versions.length === 0 ? (
+              <p className="small muted" style={{ margin: "4px 0 10px" }}>
+                {t("No {channel} version is compatible with Minecraft {mc}. Try another channel above.", {
+                  channel: t(channelInfo.label).toLowerCase(),
+                  mc: meta.mc_version,
+                })}
+              </p>
+            ) : null}
+            {selectedVersion ? (
+              <p className="small muted" style={{ margin: "4px 0 10px" }}>
+                {selectedVersion.filename ? selectedVersion.filename + " · " : ""}
+                {selectedVersion.date ? t("Published on {date}", { date: String(selectedVersion.date).slice(0, 10) }) : ""}
+              </p>
+            ) : null}
+
+            <b>{t("Required dependencies")}</b>
+            <div className="depbox">
+              {depsLoading ? (
+                <span className="small muted">{t("Checking dependencies…")}</span>
+              ) : depsErr ? (
+                <span className="small warnbox">{depsErr}</span>
+              ) : deps.length ? (
+                deps.map((d) => (
+                  <div className="deprow" key={d.project_id + ":" + d.version_id}>
+                    <span style={{ minWidth: 0 }}>
+                      <b>{d.title || d.project_id}</b>{" "}
+                      <span className="muted small">{d.version}</span>
+                    </span>
+                    {d.installed ? (
+                      <span className="badge ok">
+                        {t("Already installed ({version})", { version: d.installed_version || "?" })}
+                      </span>
+                    ) : (
+                      <span className="badge up">{t("Will be installed automatically")}</span>
+                    )}
+                  </div>
+                ))
+              ) : pick.source === "hangar" ? (
+                <span className="small muted">
+                  {t("Hangar plugins manage their own dependencies; nothing else will be installed.")}
+                </span>
+              ) : (
+                <span className="small muted">{t("No required dependencies.")}</span>
+              )}
+            </div>
+
+            <div className="row" style={{ justifyContent: "flex-end", marginTop: 16 }}>
+              <button disabled={!!installing} onClick={() => setPick(null)}>
+                {t("Cancel")}
+              </button>
+              <button
+                className="primary"
+                disabled={!!installing || loadingVer || versions.length === 0}
+                onClick={installPicked}
+              >
+                <Icon name="download" size={16} />
+                {installing
+                  ? t("Installing…")
+                  : selectedVersion
+                    ? t("Install {version}", { version: selectedVersion.version })
+                    : t("Install")}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </>
   );
 }
