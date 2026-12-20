@@ -36,7 +36,7 @@ export const api = {
 
 /** Raw upload to the Rust upload commands. */
 async function uploadRaw(
-  cmd: "upload_file" | "upload_plugin" | "upload_server_zip",
+  cmd: "upload_file" | "upload_plugin" | "upload_server_zip" | "upload_pack" | "upload_world_zip",
   headers: Record<string, string>,
   file: File,
 ): Promise<any> {
@@ -57,6 +57,16 @@ export const uploadServerFile = (server: string, parent: string, file: File) =>
 
 export const uploadPluginFile = (server: string, file: File) =>
   uploadRaw("upload_plugin", { "x-server": enc(server), "x-filename": enc(file.name) }, file);
+
+export const uploadPackFile = (server: string, kind: "datapack" | "resourcepack", file: File) =>
+  uploadRaw(
+    "upload_pack",
+    { "x-server": enc(server), "x-kind": enc(kind), "x-filename": enc(file.name) },
+    file,
+  );
+
+export const uploadWorldZip = (server: string, file: File) =>
+  uploadRaw("upload_world_zip", { "x-server": enc(server), "x-filename": enc(file.name) }, file);
 
 export const uploadServerZip = (file: File, name: string, type?: string, version?: string) =>
   uploadRaw(

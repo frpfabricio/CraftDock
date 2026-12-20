@@ -912,6 +912,36 @@ export function SettingsModal({
                 ["hard", t("Hard")],
               ])}
             </SRow>
+            <SRow
+              label={t("Hardcore")}
+              desc={t("When a player dies, they become a spectator and can only watch the world.")}
+            >
+              {tog("hardcore")}
+            </SRow>
+            <SRow
+              label={t("World type")}
+              desc={t(
+                "Normal: standard world. Flat: superflat. Large biomes: bigger biomes. Amplified: tall extreme terrain. Used when a new world is created.",
+              )}
+            >
+              <select
+                key={"level-type-" + refreshSeq}
+                disabled={dis}
+                defaultValue={(P["level-type"] || "minecraft:normal").replace(/^minecraft:/, "")}
+                onChange={(e) => saveProp({ "level-type": e.target.value })}
+              >
+                <option value="normal">{t("Normal")}</option>
+                <option value="flat">{t("Flat")}</option>
+                <option value="large_biomes">{t("Large biomes")}</option>
+                <option value="amplified">{t("Amplified")}</option>
+              </select>
+            </SRow>
+            <SRow
+              label={t("Generate structures")}
+              desc={t("Villages, temples and other structures appear in new chunks. Turn off for a world with no structures.")}
+            >
+              {tog("generate-structures")}
+            </SRow>
             <SRow label={t("PvP")} desc={t("Let players damage each other.")}>
               {tog("pvp")}
             </SRow>

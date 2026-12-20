@@ -24,6 +24,10 @@ pub struct MonState {
     pub fired: HashSet<String>,
     pub crash_times: HashMap<String, Vec<f64>>,
     pub auto_restart_pending: HashSet<String>,
+    /// Last time a history sample was written per server (unix seconds).
+    pub last_history: HashMap<String, f64>,
+    /// Servers currently above their configured RAM alert limit (re-arms after dropping below 90%).
+    pub ram_alerted: HashSet<String>,
 }
 
 fn hhmm_to_secs(s: &str) -> Option<i64> {
@@ -230,6 +234,7 @@ impl Core {
             }
             let Ok(meta) = read_meta(&sd) else { continue };
             let status = self.status_of(&name);
+            self.history_tick(&name, &meta, status);
             self.tick_server(&name, &sd, &meta, status);
         }
         let mut mon = self.mon.lock().unwrap();
@@ -240,6 +245,77 @@ impl Core {
         for v in mon.crash_times.values_mut() {
             v.retain(|t| now - *t <= 600.0);
         }
+    }
+
+    /// Records CPU/RAM/players history every 30 seconds and fires the RAM usage alert.
+    fn history_tick(&self, name: &str, meta: &Meta, status: &'static str) {
+        if status == "stopped" {
+            self.mon.lock().unwrap().ram_alerted.remove(name);
+            return;
+        }
+        let Some(pr) = self.running_proc(name) else {
+            return;
+        };
+        if !pr.running() {
+            return;
+        }
+        let Some((ticks, working_set)) = crate::win::cpu_ticks_and_mem(pr.pid) else {
+            return;
+        };
+        let mem_mb = working_set as f64 / 1_048_576.0;
+        let now = now_unix_f64();
+        if meta.ram_alert_mb > 0 {
+            let crossing = {
+                let mut mon = self.mon.lock().unwrap();
+                crate::history::ram_alert_crosses(
+                    &mut mon.ram_alerted,
+                    name,
+                    mem_mb,
+                    meta.ram_alert_mb,
+                )
+            };
+            if crossing {
+                let msg = format!(
+                    "Server \"{name}\" is using {:.0} MB of RAM, above the alert limit of {} MB.",
+                    mem_mb, meta.ram_alert_mb
+                );
+                self.os_notify("CraftDock", &msg);
+                self.push_notice(msg);
+            }
+        }
+        let due = {
+            let mut mon = self.mon.lock().unwrap();
+            let due = !matches!(
+                mon.last_history.get(name),
+                Some(t) if now - *t < crate::history::sample_interval()
+            );
+            if due {
+                mon.last_history.insert(name.to_string(), now);
+            }
+            due
+        };
+        if !due {
+            return;
+        }
+        let now_i = Instant::now();
+        let mut cpu = 0.0f64;
+        {
+            let cores = thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(1) as f64;
+            let mut mon = self.mon.lock().unwrap();
+            if let Some((prev_ticks, prev_at)) = mon.samples.get(name).copied() {
+                let wall = now_i.saturating_duration_since(prev_at).as_secs_f64();
+                if wall > 0.05 {
+                    let dticks = ticks.saturating_sub(prev_ticks) as f64;
+                    let pct = (dticks / 1e7) / wall * 100.0 / cores;
+                    cpu = ((pct.clamp(0.0, 100.0)) * 10.0).round() / 10.0;
+                }
+            }
+            mon.samples.insert(name.to_string(), (ticks, now_i));
+        }
+        let players = pr.online_players().len() as u32;
+        crate::history::record_sample(self, name, cpu, mem_mb, players);
     }
 
     fn tick_server(&self, name: &str, sd: &std::path::Path, meta: &Meta, status: &'static str) {

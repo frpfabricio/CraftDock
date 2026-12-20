@@ -14,7 +14,7 @@ export interface ServerTypeInfo {
   installer: boolean;
 }
 
-const MODDED_TYPES = new Set(["fabric", "forge", "neoforge"]);
+const MODDED_TYPES = new Set(["fabric", "forge", "neoforge", "quilt"]);
 
 export const isModded = (id?: string | null): boolean => MODDED_TYPES.has(id || "paper");
 
@@ -24,7 +24,11 @@ const TYPE_LABELS: Record<string, string> = {
   fabric: "Fabric",
   forge: "Forge",
   neoforge: "NeoForge",
+  quilt: "Quilt",
+  vanilla: "Vanilla",
 };
+
+const INSTALLER_TYPES = new Set(["fabric", "forge", "neoforge", "quilt"]);
 
 export const typeLabel = (id?: string | null): string => TYPE_LABELS[id || "paper"] || "Paper";
 
@@ -32,7 +36,7 @@ export const DEFAULT_SERVER_TYPES: ServerTypeInfo[] = Object.keys(TYPE_LABELS).m
   id,
   label: TYPE_LABELS[id],
   modded: isModded(id),
-  installer: isModded(id),
+  installer: INSTALLER_TYPES.has(id),
 }));
 
 export interface ImportInspect {
@@ -81,6 +85,7 @@ export interface ServerMeta {
   auto_restart_crash?: boolean;
   java_path?: string;
   jvm_flags?: string | null;
+  ram_alert_mb?: number;
 }
 
 export interface JavaMajorInfo {
@@ -274,6 +279,7 @@ export interface InstalledPlugin {
   icon: string;
   author: string;
   url: string;
+  pinned?: boolean;
 }
 
 export interface SearchResult {
@@ -293,6 +299,29 @@ export interface UpdateInfo {
   latest?: string;
   update?: boolean;
   error?: string;
+  pinned?: boolean;
+}
+
+export type ReleaseChannel = "release" | "beta" | "alpha";
+
+export interface PluginVersion {
+  id: string;
+  version: string;
+  name: string;
+  type: ReleaseChannel;
+  channel?: string;
+  date: string;
+  downloads: number;
+  filename: string;
+}
+
+export interface DependencyPreview {
+  project_id: string;
+  version_id: string;
+  version: string;
+  title: string;
+  installed: boolean;
+  installed_version: string;
 }
 
 export interface FileEntry {
@@ -308,6 +337,55 @@ export interface WorldEntry {
   name: string;
   size: number;
   modified: number;
+}
+
+export interface WorldDetails extends WorldEntry {
+  total_size: number;
+  difficulty: string;
+  hardcore: boolean;
+  gamerules: Record<string, string>;
+  has_nether: boolean;
+  has_end: boolean;
+  nether_size: number;
+  end_size: number;
+  readable: boolean;
+}
+
+export interface PackItem {
+  name: string;
+  enabled: boolean;
+  size: number;
+  modified: number;
+  sha1?: string;
+}
+
+export interface ResourcePackConfig {
+  url: string;
+  sha1: string;
+  prompt: string;
+  require: boolean;
+}
+
+export interface PacksInfo {
+  world: string;
+  datapacks: PackItem[];
+  resourcepacks: PackItem[];
+  datapacks_folder: string;
+  resourcepacks_folder: string;
+  resourcepack_config: ResourcePackConfig;
+}
+
+export interface HistorySample {
+  t: number;
+  cpu: number;
+  mem_mb: number;
+  players: number;
+}
+
+export interface HistoryInfo {
+  range: "day" | "week";
+  now: number;
+  samples: HistorySample[];
 }
 
 export interface BackupEntry {

@@ -5,6 +5,17 @@ All notable changes to CraftDock are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-20
+
+### Added
+
+- Vanilla and Quilt server types, exact mod/plugin versions and release channels, required dependency previews, and pinned mods/plugins excluded from bulk updates.
+- World gameplay controls for gamerules, difficulty, hardcore, world type and structures; world imports, dimension removal and per-world size details.
+- Datapack and resource-pack management, including resource-pack sharing settings.
+- Server duplication with optional worlds and mods/plugins, plus server-list search, favorites and sorting.
+- Server usage history with RAM, CPU and player charts, and configurable RAM alerts.
+- In-app update notices that link to releases without downloading or installing automatically.
+
 ## [1.2.0] - 2026-12-19
 
 ### Added

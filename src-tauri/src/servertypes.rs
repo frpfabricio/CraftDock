@@ -1,5 +1,5 @@
 //! Support for the different Minecraft server software CraftDock can manage:
-//! Paper, Purpur, Fabric, Forge and NeoForge.
+//! Paper, Purpur, Fabric, Forge, NeoForge, Quilt and Vanilla.
 //! Handles version lists, installers and launch arguments.
 
 use std::fs;
@@ -15,7 +15,9 @@ use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
 use crate::util::{is_symlink, quote_uri as quote, VERSIONS_CACHE_TTL_SECS, VER_RE};
 
-pub const SERVER_TYPES: [&str; 5] = ["paper", "purpur", "fabric", "forge", "neoforge"];
+pub const SERVER_TYPES: [&str; 7] = [
+    "paper", "purpur", "fabric", "forge", "neoforge", "quilt", "vanilla",
+];
 
 static PLAIN_VERSION_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d+\.\d+(\.\d+)?$").unwrap());
@@ -24,7 +26,7 @@ static XML_VERSION_RE: LazyLock<Regex> =
 
 /// True for server types that load content from `mods/` instead of `plugins/`.
 pub fn is_modded(stype: &str) -> bool {
-    matches!(stype, "fabric" | "forge" | "neoforge")
+    matches!(stype, "fabric" | "forge" | "neoforge" | "quilt")
 }
 
 /// Folder inside the server directory that holds installed content.
@@ -41,6 +43,7 @@ pub fn content_folder(stype: &str) -> &'static str {
 pub fn mod_loaders(stype: &str, mc: &str) -> Vec<&'static str> {
     match stype {
         "fabric" => vec!["fabric"],
+        "quilt" => vec!["quilt"],
         "forge" => vec!["forge"],
         "neoforge" => {
             if mc == "1.20.1" {
@@ -68,6 +71,8 @@ pub fn type_label(stype: &str) -> &'static str {
         "fabric" => "Fabric",
         "forge" => "Forge",
         "neoforge" => "NeoForge",
+        "quilt" => "Quilt",
+        "vanilla" => "Vanilla",
         _ => "Paper",
     }
 }
@@ -79,7 +84,7 @@ pub fn server_types_meta() -> Value {
             "id": t,
             "label": type_label(t),
             "modded": is_modded(t),
-            "installer": matches!(t, "fabric" | "forge" | "neoforge"),
+            "installer": matches!(t, "fabric" | "forge" | "neoforge" | "quilt"),
         }));
     }
     json!({ "types": types })
@@ -241,6 +246,65 @@ fn fetch_fabric_versions(core: &Core) -> ApiResult<Vec<String>> {
     Ok(clean_versions(raw, true))
 }
 
+fn fetch_vanilla_versions(core: &Core) -> ApiResult<Vec<String>> {
+    let d = core.http_get_json(
+        "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
+        30,
+    )?;
+    let arr = d
+        .get("versions")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| ApiError::internal("Unexpected response from the Mojang API."))?;
+    let mut raw = Vec::new();
+    for it in arr {
+        if it.get("type").and_then(|t| t.as_str()) != Some("release") {
+            continue;
+        }
+        if let Some(v) = it.get("id").and_then(|v| v.as_str()) {
+            raw.push(v.to_string());
+        }
+    }
+    let vers = clean_versions(raw, true);
+    if vers.is_empty() {
+        return Err(ApiError::internal(
+            "Unexpected response from the Mojang API.",
+        ));
+    }
+    Ok(vers)
+}
+
+fn fetch_quilt_versions(core: &Core) -> ApiResult<Vec<String>> {
+    let d = core.http_get_json("https://meta.quiltmc.org/v3/versions/game", 30)?;
+    let arr = d
+        .as_array()
+        .ok_or_else(|| ApiError::internal("Unexpected response from the Quilt API."))?;
+    let mut raw = Vec::new();
+    for it in arr {
+        let stable = it.get("stable").and_then(|s| s.as_bool()).unwrap_or(true);
+        if !stable {
+            continue;
+        }
+        if let Some(v) = it.get("version").and_then(|v| v.as_str()) {
+            raw.push(v.to_string());
+        }
+    }
+    if raw.is_empty() {
+        // Some API revisions omit the `stable` flag: fall back to every plain release.
+        for it in arr {
+            if let Some(v) = it.get("version").and_then(|v| v.as_str()) {
+                raw.push(v.to_string());
+            }
+        }
+    }
+    let vers = clean_versions(raw, true);
+    if vers.is_empty() {
+        return Err(ApiError::internal(
+            "Unexpected response from the Quilt API.",
+        ));
+    }
+    Ok(vers)
+}
+
 fn fetch_forge_versions(core: &Core) -> ApiResult<Vec<String>> {
     let d = core.http_get_json(
         "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json",
@@ -334,6 +398,8 @@ pub fn versions(core: &Core, stype: &str, force: bool) -> ApiResult<Vec<String>>
         "fabric" => cached_versions(core, "fabric", force, || fetch_fabric_versions(core)),
         "forge" => cached_versions(core, "forge", force, || fetch_forge_versions(core)),
         "neoforge" => cached_versions(core, "neoforge", force, || fetch_neoforge_versions(core)),
+        "quilt" => cached_versions(core, "quilt", force, || fetch_quilt_versions(core)),
+        "vanilla" => cached_versions(core, "vanilla", force, || fetch_vanilla_versions(core)),
         _ => Err(ApiError::new("Unsupported server type.")),
     }
 }
@@ -728,6 +794,127 @@ fn install_neoforge(core: &Core, sdir: &Path, mc: &str) -> ApiResult<String> {
     res
 }
 
+fn install_vanilla(core: &Core, sdir: &Path, mc: &str) -> ApiResult<String> {
+    if !VER_RE.is_match(mc) {
+        return Err(ApiError::new("Invalid Minecraft version."));
+    }
+    let manifest = core.http_get_json(
+        "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
+        30,
+    )?;
+    let entry = manifest
+        .get("versions")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .find(|it| it.get("id").and_then(|x| x.as_str()) == Some(mc))
+        })
+        .ok_or_else(|| ApiError::new(format!("Vanilla has no version {mc}.")))?;
+    let meta_url = entry
+        .get("url")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| ApiError::internal("Unexpected response from the Mojang API."))?;
+    let vj = core.http_get_json(meta_url, 30)?;
+    let server = vj
+        .get("downloads")
+        .and_then(|d| d.get("server"))
+        .ok_or_else(|| ApiError::new(format!("Vanilla has no server download for {mc}.")))?;
+    let url = server
+        .get("url")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| ApiError::internal("Unexpected response from the Mojang API."))?;
+    let sha1 = server.get("sha1").and_then(|v| v.as_str());
+    core.download(url, &sdir.join("server.jar"), Some("sha1"), sha1)?;
+    Ok(format!("Vanilla {mc}"))
+}
+
+fn install_quilt(core: &Core, sdir: &Path, mc: &str) -> ApiResult<String> {
+    if !VER_RE.is_match(mc) {
+        return Err(ApiError::new("Invalid Minecraft version."));
+    }
+    let mc_q = quote(mc);
+    let loaders = core
+        .http_get_json(
+            &format!("https://meta.quiltmc.org/v3/versions/loader/{mc_q}"),
+            30,
+        )
+        .map_err(|e| {
+            if e.http_status == Some(400) || e.http_status == Some(404) {
+                ApiError::new(format!("Quilt has no version {mc}."))
+            } else {
+                e
+            }
+        })?;
+    let loader = loaders
+        .as_array()
+        .and_then(|arr| {
+            arr.iter().find_map(|it| {
+                it.get("loader")
+                    .and_then(|l| l.get("version"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            })
+        })
+        .filter(|v| VER_RE.is_match(v))
+        .ok_or_else(|| {
+            if loaders.as_array().map(|a| a.is_empty()).unwrap_or(false) {
+                ApiError::new(format!("Quilt has no version {mc}."))
+            } else {
+                ApiError::internal("Unexpected response from the Quilt API.")
+            }
+        })?;
+    let installers = core.http_get_json("https://meta.quiltmc.org/v3/versions/installer", 30)?;
+    let (installer, url) = installers
+        .as_array()
+        .and_then(|arr| arr.first())
+        .and_then(|it| {
+            let ver = it.get("version").and_then(|v| v.as_str())?.to_string();
+            let url = it
+                .get("url")
+                .and_then(|v| v.as_str())
+                .filter(|u| u.starts_with("https://"))
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| {
+                    format!(
+                        "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/{}/quilt-installer-{}.jar",
+                        quote(&ver),
+                        quote(&ver)
+                    )
+                });
+            Some((ver, url))
+        })
+        .filter(|(v, _)| VER_RE.is_match(v))
+        .ok_or_else(|| ApiError::internal("Unexpected response from the Quilt API."))?;
+    let jar_name = format!(".quilt-installer-{installer}.jar");
+    let dest = sdir.join(&jar_name);
+    let res = (|| -> ApiResult<String> {
+        core.download(&url, &dest, None, None)?;
+        run_installer(
+            core,
+            sdir,
+            &jar_name,
+            &[
+                "install",
+                "server",
+                mc,
+                &loader,
+                "--install-dir=.",
+                "--download-server",
+                "--create-scripts",
+            ],
+            mc,
+        )?;
+        if !sdir.join("quilt-server-launch.jar").is_file() {
+            return Err(ApiError::internal(
+                "Quilt installer finished but quilt-server-launch.jar was not created.",
+            ));
+        }
+        Ok(format!("Quilt {mc} (loader {loader})"))
+    })();
+    let _ = fs::remove_file(&dest);
+    res
+}
+
 /// Installs the latest build of `stype` for Minecraft version `mc` into `sdir`.
 pub fn install(core: &Core, sdir: &Path, stype: &str, mc: &str) -> ApiResult<String> {
     match normalize_type(stype)?.as_str() {
@@ -736,6 +923,8 @@ pub fn install(core: &Core, sdir: &Path, stype: &str, mc: &str) -> ApiResult<Str
         "fabric" => install_fabric(core, sdir, mc),
         "forge" => install_forge(core, sdir, mc),
         "neoforge" => install_neoforge(core, sdir, mc),
+        "quilt" => install_quilt(core, sdir, mc),
+        "vanilla" => install_vanilla(core, sdir, mc),
         _ => Err(ApiError::new("Unsupported server type.")),
     }
 }
@@ -841,6 +1030,9 @@ pub fn launch_args(sdir: &Path, stype: &str, mc: &str) -> ApiResult<Vec<String>>
     let missing = || ApiError::new(missing_message(stype));
     match stype {
         "fabric" => existing_file(sdir, &["fabric-server-launch.jar"])
+            .map(|j| vec!["-jar".to_string(), j, "nogui".to_string()])
+            .ok_or_else(missing),
+        "quilt" => existing_file(sdir, &["quilt-server-launch.jar"])
             .map(|j| vec!["-jar".to_string(), j, "nogui".to_string()])
             .ok_or_else(missing),
         "forge" | "neoforge" => {

@@ -294,6 +294,9 @@ fn fake_java_bin() -> PathBuf {
                 "        os.makedirs(d, exist_ok=True)\n",
                 "        open(os.path.join(d, 'win_args.txt'), 'w').write('')\n",
                 "        sys.exit(0)\n",
+                "    if jar.startswith('.quilt-installer-') and jar.endswith('.jar'):\n",
+                "        open('quilt-server-launch.jar', 'w').write('fake')\n",
+                "        sys.exit(0)\n",
                 "print('[12:00:00 INFO]: Starting fake paper server', flush=True)\n",
                 "print('[12:00:00 INFO]: Done (0.100s)! For help, type \"help\"', flush=True)\n",
                 "for line in sys.stdin:\n",
@@ -1192,6 +1195,7 @@ fn update_plugins_single_latest_call_and_check() {
             url: String::new(),
             version: "1.0".to_string(),
             version_id: "v1".to_string(),
+            pinned: false,
             extra: Map::new(),
         },
     );
@@ -3368,6 +3372,7 @@ fn plugins_backup_before_update_rollback_changelog_and_config_folder() {
             url: "https://modrinth.com/project/abc".to_string(),
             version: "1.0".to_string(),
             version_id: "v1".to_string(),
+            pinned: false,
             extra: Map::new(),
         },
     );
@@ -3626,7 +3631,7 @@ fn server_type_versions_and_installs() {
 
     let st = ok(core, "GET", &["servertypes"], &[], None);
     let types = st["types"].as_array().unwrap();
-    assert_eq!(types.len(), 5);
+    assert_eq!(types.len(), 7);
     for id in ["velocity", "waterfall"] {
         assert!(types.iter().all(|x| x["id"] != json!(id)));
     }
@@ -3687,6 +3692,70 @@ fn server_type_versions_and_installs() {
     );
     let v = ok(core, "GET", &["mcversions"], &[("type", "neoforge")], None);
     assert_eq!(v["versions"], json!(["1.21.4", "1.21", "1.20.1"]));
+
+    // Vanilla versions (Mojang releases only)
+    t.on_json(
+        "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
+        Ok(json!({"versions": [
+            {"id": "1.21.4", "type": "release", "url": "https://piston-meta.mojang.com/v1/packages/a/1.21.4.json"},
+            {"id": "25w02a", "type": "snapshot", "url": "https://piston-meta.mojang.com/v1/packages/b/25w02a.json"},
+            {"id": "1.21.3", "type": "release", "url": "https://piston-meta.mojang.com/v1/packages/c/1.21.3.json"}
+        ]})),
+    );
+    let v = ok(core, "GET", &["mcversions"], &[("type", "vanilla")], None);
+    assert_eq!(v["versions"], json!(["1.21.4", "1.21.3"]));
+    t.on_json(
+        "https://piston-meta.mojang.com/v1/packages/a/1.21.4.json",
+        Ok(json!({"downloads": {"server": {"url": "https://piston-data.mojang.com/v1/objects/vanilla/server.jar", "sha1": "cf874991b5f01f765f9908662cc4504b8db1268b"}}})),
+    );
+    t.on_download(
+        "https://piston-data.mojang.com/v1/objects/vanilla/server.jar",
+        b"vanilla-jar",
+    );
+    let vsd = create_server_typed(core, "VanillaSrv", "1.21.4", "vanilla");
+    let r = ok(core, "POST", &["servers", "VanillaSrv", "paper"], &[], None);
+    assert_eq!(r["msg"], json!("Downloaded: Vanilla 1.21.4"));
+    assert_eq!(fs::read(vsd.join("server.jar")).unwrap(), b"vanilla-jar");
+    assert!(!vsd.join("mods").exists());
+
+    // Quilt versions + install
+    t.on_json(
+        "https://meta.quiltmc.org/v3/versions/game",
+        Ok(json!([
+            {"version": "1.21.4", "stable": true},
+            {"version": "1.21.5-pre1", "stable": false},
+            {"version": "1.21.3", "stable": true}
+        ])),
+    );
+    let v = ok(core, "GET", &["mcversions"], &[("type", "quilt")], None);
+    assert_eq!(v["versions"], json!(["1.21.4", "1.21.3"]));
+    t.on_json(
+        "https://meta.quiltmc.org/v3/versions/loader/1.21.4",
+        Ok(json!([{"loader": {"version": "0.27.1", "stable": true}}])),
+    );
+    t.on_json(
+        "https://meta.quiltmc.org/v3/versions/installer",
+        Ok(json!([{"version": "0.11.0", "url": "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/0.11.0/quilt-installer-0.11.0.jar"}])),
+    );
+    t.on_download(
+        "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/0.11.0/quilt-installer-0.11.0.jar",
+        b"quilt-installer",
+    );
+    let qsd = create_server_typed(core, "QuiltSrv", "1.21.4", "quilt");
+    let r = ok(core, "POST", &["servers", "QuiltSrv", "paper"], &[], None);
+    assert_eq!(r["msg"], json!("Downloaded: Quilt 1.21.4 (loader 0.27.1)"));
+    assert!(qsd.join("quilt-server-launch.jar").is_file());
+    assert!(qsd.join("mods").is_dir());
+    assert!(!qsd.join("plugins").exists());
+    assert!(!qsd.join(".quilt-installer-0.11.0.jar").exists());
+    assert_eq!(
+        crate::servertypes::launch_args(&qsd, "quilt", "1.21.4").unwrap(),
+        vec![
+            "-jar".to_string(),
+            "quilt-server-launch.jar".to_string(),
+            "nogui".to_string()
+        ]
+    );
 
     let e = bad(core, "GET", &["mcversions"], &[("type", "velocity")], None);
     assert_eq!(e.message, "Unsupported server type.");
@@ -4571,4 +4640,1228 @@ fn discord_presence_setting_is_opt_in() {
     let c = ok(core, "GET", &["config"], &[], None);
     assert_eq!(c["discord_presence"], json!(false));
     core.presence_shutdown();
+}
+
+// ---------------------------------------------------------------- world tools, packs, history, plugins v2
+
+fn test_level_dat(gamerules: &[(&str, &str)], difficulty: u8, hardcore: u8) -> Vec<u8> {
+    fn name(out: &mut Vec<u8>, s: &str) {
+        out.extend_from_slice(&(s.len() as u16).to_be_bytes());
+        out.extend_from_slice(s.as_bytes());
+    }
+    let mut raw = Vec::new();
+    raw.push(10);
+    name(&mut raw, "");
+    raw.push(10);
+    name(&mut raw, "Data");
+    raw.push(10);
+    name(&mut raw, "GameRules");
+    for (k, v) in gamerules {
+        raw.push(8);
+        name(&mut raw, k);
+        name(&mut raw, v);
+    }
+    raw.push(0);
+    raw.push(1);
+    name(&mut raw, "Difficulty");
+    raw.push(difficulty);
+    raw.push(1);
+    name(&mut raw, "hardcore");
+    raw.push(hardcore);
+    raw.push(0);
+    raw.push(0);
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(&raw).unwrap();
+    enc.finish().unwrap()
+}
+
+#[test]
+fn world_tools_details_gameplay_and_dimensions() {
+    let (env, _t) = Env::mock("worldtools");
+    let core = &env.core;
+    let sd = create_server(core, "WorldSrv", "1.21.4");
+
+    let world = sd.join("world");
+    fs::create_dir_all(world.join("region")).unwrap();
+    fs::write(world.join("region").join("r.0.0.mca"), vec![1u8; 2048]).unwrap();
+    fs::write(
+        world.join("level.dat"),
+        test_level_dat(
+            &[("keepInventory", "false"), ("doDaylightCycle", "true")],
+            2,
+            0,
+        ),
+    )
+    .unwrap();
+    fs::create_dir_all(world.join("DIM-1").join("region")).unwrap();
+    fs::write(
+        world.join("DIM-1").join("region").join("r.0.0.mca"),
+        vec![2u8; 512],
+    )
+    .unwrap();
+    fs::create_dir_all(world.join("DIM1").join("region")).unwrap();
+    fs::write(
+        world.join("DIM1").join("region").join("r.0.0.mca"),
+        vec![3u8; 700],
+    )
+    .unwrap();
+    fs::create_dir_all(sd.join("world_the_end").join("region")).unwrap();
+    fs::write(
+        sd.join("world_the_end").join("region").join("r.0.0.mca"),
+        vec![4u8; 300],
+    )
+    .unwrap();
+
+    let d = ok(
+        core,
+        "GET",
+        &["servers", "WorldSrv", "worlds", "details"],
+        &[],
+        None,
+    );
+    let ws = d["worlds"].as_array().unwrap();
+    assert_eq!(ws.len(), 1, "{d}");
+    let w = &ws[0];
+    assert_eq!(w["name"], json!("world"));
+    assert_eq!(w["difficulty"], json!("normal"));
+    assert_eq!(w["hardcore"], json!(false));
+    assert_eq!(w["gamerules"]["keepInventory"], json!("false"));
+    assert_eq!(w["gamerules"]["doDaylightCycle"], json!("true"));
+    assert_eq!(w["has_nether"], json!(true));
+    assert_eq!(w["has_end"], json!(true));
+    assert_eq!(w["readable"], json!(true));
+    let size = w["size"].as_u64().unwrap();
+    let nether = w["nether_size"].as_u64().unwrap();
+    let end = w["end_size"].as_u64().unwrap();
+    assert!(size >= 2048 && nether >= 512 && end >= 1000, "{w}");
+    assert_eq!(w["total_size"].as_u64().unwrap(), size + nether + end);
+
+    // Gameplay edits (gamerules, difficulty, hardcore)
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "WorldSrv", "worlds", "gameplay"],
+        &[],
+        Some(json!({
+            "world": "world",
+            "gamerules": {"keepInventory": true, "randomTickSpeed": 3, "doDaylightCycle": "false"},
+            "difficulty": "hard",
+            "hardcore": true
+        })),
+    );
+    assert_eq!(r["ok"], json!(true));
+    let d = ok(
+        core,
+        "GET",
+        &["servers", "WorldSrv", "worlds", "details"],
+        &[],
+        None,
+    );
+    let w = &d["worlds"][0];
+    assert_eq!(w["gamerules"]["keepInventory"], json!("true"));
+    assert_eq!(w["gamerules"]["randomTickSpeed"], json!("3"));
+    assert_eq!(w["gamerules"]["doDaylightCycle"], json!("false"));
+    assert_eq!(w["difficulty"], json!("hard"));
+    assert_eq!(w["hardcore"], json!(true));
+
+    // Validation
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "WorldSrv", "worlds", "gameplay"],
+        &[],
+        Some(json!({"world": "world", "gamerules": {"bad key": true}})),
+    );
+    assert!(e.message.contains("Invalid gamerule"), "{}", e.message);
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "WorldSrv", "worlds", "gameplay"],
+        &[],
+        Some(json!({"world": "world", "gamerules": {"keepInventory": "maybe"}})),
+    );
+    assert!(
+        e.message.contains("Invalid value for gamerule"),
+        "{}",
+        e.message
+    );
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "WorldSrv", "worlds", "gameplay"],
+        &[],
+        Some(json!({"world": "world", "difficulty": "insane"})),
+    );
+    assert_eq!(
+        e.message,
+        "Invalid difficulty (use peaceful, easy, normal or hard)."
+    );
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "WorldSrv", "worlds", "gameplay"],
+        &[],
+        Some(json!({"world": "../world", "difficulty": "easy"})),
+    );
+    assert!(e.message.contains("Invalid"), "{}", e.message);
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "WorldSrv", "worlds", "gameplay"],
+        &[],
+        Some(json!({"world": "world"})),
+    );
+    assert_eq!(e.message, "Nothing to change.");
+
+    // Delete only the Nether (DIM-1 + sibling folder), End untouched
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "WorldSrv", "worlds", "delete-dimension"],
+        &[],
+        Some(json!({"world": "world", "dimension": "nether"})),
+    );
+    assert_eq!(r["ok"], json!(true));
+    assert!(!world.join("DIM-1").exists());
+    assert!(!sd.join("world_nether").exists());
+    assert!(world.join("DIM1").is_dir());
+    assert!(sd.join("world_the_end").is_dir());
+    let d = ok(
+        core,
+        "GET",
+        &["servers", "WorldSrv", "worlds", "details"],
+        &[],
+        None,
+    );
+    assert_eq!(d["worlds"][0]["has_nether"], json!(false));
+    assert_eq!(d["worlds"][0]["has_end"], json!(true));
+
+    // Delete only the End (DIM1 + sibling folder)
+    ok(
+        core,
+        "POST",
+        &["servers", "WorldSrv", "worlds", "delete-dimension"],
+        &[],
+        Some(json!({"world": "world", "dimension": "end"})),
+    );
+    assert!(!world.join("DIM1").exists());
+    assert!(!sd.join("world_the_end").exists());
+    assert!(world.join("level.dat").is_file());
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "WorldSrv", "worlds", "delete-dimension"],
+        &[],
+        Some(json!({"world": "world", "dimension": "end"})),
+    );
+    assert_eq!(e.message, "This dimension was not found in the world.");
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "WorldSrv", "worlds", "delete-dimension"],
+        &[],
+        Some(json!({"world": "world", "dimension": "moon"})),
+    );
+    assert_eq!(e.message, "Invalid dimension (use nether or end).");
+
+    // Import a world from a ZIP (with or without a top-level folder inside the archive)
+    let zip = zip_bytes(&[
+        (
+            "MyWorld/level.dat",
+            &test_level_dat(&[("keepInventory", "true")], 1, 0),
+        ),
+        ("MyWorld/region/r.0.0.mca", b"region-bytes"),
+    ]);
+    let r =
+        crate::worldtools::world_import_zip(core, "WorldSrv", &sd, "MyWorld.zip", &zip).unwrap();
+    assert_eq!(r["name"], json!("MyWorld"));
+    assert!(sd.join("MyWorld").join("level.dat").is_file());
+    assert!(sd
+        .join("MyWorld")
+        .join("region")
+        .join("r.0.0.mca")
+        .is_file());
+    // Same name again gets a suffix instead of overwriting.
+    let r =
+        crate::worldtools::world_import_zip(core, "WorldSrv", &sd, "MyWorld.zip", &zip).unwrap();
+    assert_eq!(r["name"], json!("MyWorld-2"));
+    let d = ok(
+        core,
+        "GET",
+        &["servers", "WorldSrv", "worlds", "details"],
+        &[],
+        None,
+    );
+    let names: Vec<&str> = d["worlds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["MyWorld", "MyWorld-2", "world"]);
+    let imported = d["worlds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["name"] == json!("MyWorld"))
+        .unwrap();
+    assert_eq!(imported["gamerules"]["keepInventory"], json!("true"));
+    assert_eq!(imported["difficulty"], json!("easy"));
+    // ZIP without level.dat and traversal file names are rejected.
+    let no_world = zip_bytes(&[("notes/readme.txt", b"hello")]);
+    let e = crate::worldtools::world_import_zip(core, "WorldSrv", &sd, "NoWorld.zip", &no_world)
+        .unwrap_err();
+    assert!(e.message.contains("level.dat not found"), "{}", e.message);
+    let e = crate::worldtools::world_import_zip(core, "WorldSrv", &sd, "../evil.zip", &zip)
+        .unwrap_err();
+    assert!(e.message.contains("Invalid"), "{}", e.message);
+    // No leftover staging files.
+    let leftovers: Vec<String> = fs::read_dir(&sd)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.starts_with(".worldimport-"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+#[test]
+fn packs_upload_toggle_and_resource_pack_config() {
+    let (env, _t) = Env::mock("packs");
+    let core = &env.core;
+    let sd = create_server(core, "PackSrv", "1.21.4");
+
+    let p = ok(core, "GET", &["servers", "PackSrv", "packs"], &[], None);
+    assert_eq!(p["world"], json!("world"));
+    assert_eq!(p["datapacks"], json!([]));
+    assert_eq!(p["resourcepacks"], json!([]));
+    assert_eq!(p["resourcepack_config"]["url"], json!(""));
+    assert_eq!(p["resourcepack_config"]["require"], json!(false));
+
+    // Datapack upload -> <world>/datapacks/
+    let r = crate::packs::upload_pack(core, &sd, "datapack", "MyPack.zip", b"dp-bytes").unwrap();
+    assert_eq!(r["name"], json!("MyPack.zip"));
+    let dp_file = sd.join("world").join("datapacks").join("MyPack.zip");
+    assert!(dp_file.is_file());
+    let p = ok(core, "GET", &["servers", "PackSrv", "packs"], &[], None);
+    let dpl = p["datapacks"].as_array().unwrap();
+    assert_eq!(dpl.len(), 1);
+    assert_eq!(dpl[0]["name"], json!("MyPack.zip"));
+    assert_eq!(dpl[0]["enabled"], json!(true));
+    assert_eq!(dpl[0]["size"], json!(8));
+
+    // Toggle disable/enable
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "PackSrv", "packs", "toggle"],
+        &[],
+        Some(json!({"kind": "datapack", "name": "MyPack.zip"})),
+    );
+    assert_eq!(r["enabled"], json!(false));
+    assert!(!dp_file.exists());
+    assert!(sd.join("world/datapacks/MyPack.zip.disabled").is_file());
+    let p = ok(core, "GET", &["servers", "PackSrv", "packs"], &[], None);
+    assert_eq!(p["datapacks"][0]["enabled"], json!(false));
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "PackSrv", "packs", "toggle"],
+        &[],
+        Some(json!({"kind": "datapack", "name": "MyPack.zip"})),
+    );
+    assert_eq!(r["enabled"], json!(true));
+    assert!(dp_file.is_file());
+
+    // Invalid names / kinds
+    let e = crate::packs::upload_pack(core, &sd, "datapack", "evil.exe", b"x").unwrap_err();
+    assert!(e.message.contains("Invalid file name"), "{}", e.message);
+    let e = crate::packs::upload_pack(core, &sd, "datapack", "../evil.zip", b"x").unwrap_err();
+    assert!(e.message.contains("Invalid file name"), "{}", e.message);
+    let e = crate::packs::upload_pack(core, &sd, "bogus", "a.zip", b"x").unwrap_err();
+    assert_eq!(e.message, "Unknown pack type.");
+    // Re-uploading replaces the file and removes a stale .disabled copy.
+    ok(
+        core,
+        "POST",
+        &["servers", "PackSrv", "packs", "toggle"],
+        &[],
+        Some(json!({"kind": "datapack", "name": "MyPack.zip"})),
+    );
+    crate::packs::upload_pack(core, &sd, "datapack", "MyPack.zip", b"new-bytes").unwrap();
+    assert_eq!(fs::read(&dp_file).unwrap(), b"new-bytes");
+    assert!(!sd.join("world/datapacks/MyPack.zip.disabled").exists());
+
+    // Resource pack upload computes SHA-1 and toggle works
+    let rp_bytes = b"rp-bytes";
+    crate::packs::upload_pack(core, &sd, "resourcepack", "Pack.zip", rp_bytes).unwrap();
+    let expected: String = sha1::Sha1::digest(rp_bytes)
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect();
+    let p = ok(core, "GET", &["servers", "PackSrv", "packs"], &[], None);
+    let rpl = p["resourcepacks"].as_array().unwrap();
+    assert_eq!(rpl.len(), 1);
+    assert_eq!(rpl[0]["name"], json!("Pack.zip"));
+    assert_eq!(rpl[0]["enabled"], json!(true));
+    assert_eq!(rpl[0]["sha1"], json!(expected));
+    ok(
+        core,
+        "POST",
+        &["servers", "PackSrv", "packs", "toggle"],
+        &[],
+        Some(json!({"kind": "resourcepack", "name": "Pack.zip"})),
+    );
+    assert!(sd.join("resourcepacks/Pack.zip.disabled").is_file());
+    ok(
+        core,
+        "POST",
+        &["servers", "PackSrv", "packs", "delete"],
+        &[],
+        Some(json!({"kind": "resourcepack", "name": "Pack.zip"})),
+    );
+    assert!(!sd.join("resourcepacks/Pack.zip.disabled").exists());
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "PackSrv", "packs", "delete"],
+        &[],
+        Some(json!({"kind": "resourcepack", "name": "Pack.zip"})),
+    );
+    assert_eq!(e.message, "Pack not found.");
+
+    // Resource pack URL/hash/prompt in server.properties
+    let hex40 = "ABCDEF0123456789ABCDEF0123456789ABCDEF01";
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "PackSrv", "packs", "resourcepack"],
+        &[],
+        Some(json!({"url": "ftp://example.com/pack.zip"})),
+    );
+    assert!(e.message.contains("http:// or https://"), "{}", e.message);
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "PackSrv", "packs", "resourcepack"],
+        &[],
+        Some(json!({"url": "https://example.com/pack.zip", "sha1": "xyz"})),
+    );
+    assert!(e.message.contains("SHA-1"), "{}", e.message);
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "PackSrv", "packs", "resourcepack"],
+        &[],
+        Some(json!({
+            "url": "https://example.com/pack.zip",
+            "sha1": hex40,
+            "prompt": "Please use the pack",
+            "require": true
+        })),
+    );
+    assert_eq!(r["ok"], json!(true));
+    assert_eq!(r["config"]["url"], json!("https://example.com/pack.zip"));
+    assert_eq!(r["config"]["sha1"], json!(hex40.to_lowercase()));
+    assert_eq!(r["config"]["prompt"], json!("Please use the pack"));
+    assert_eq!(r["config"]["require"], json!(true));
+    let raw = fs::read_to_string(sd.join("server.properties")).unwrap();
+    assert!(
+        raw.contains("resource-pack=https://example.com/pack.zip\n"),
+        "{raw}"
+    );
+    assert!(
+        raw.contains(&format!("resource-pack-sha1={}\n", hex40.to_lowercase())),
+        "{raw}"
+    );
+    assert!(
+        raw.contains("resource-pack-prompt=Please use the pack\n"),
+        "{raw}"
+    );
+    assert!(raw.contains("require-resource-pack=true\n"), "{raw}");
+
+    // Clearing the settings works
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "PackSrv", "packs", "resourcepack"],
+        &[],
+        Some(json!({"url": "", "sha1": "", "prompt": "", "require": false})),
+    );
+    assert_eq!(r["config"]["url"], json!(""));
+    assert_eq!(r["config"]["require"], json!(false));
+    let raw = fs::read_to_string(sd.join("server.properties")).unwrap();
+    assert!(raw.contains("resource-pack=\n"), "{raw}");
+    assert!(raw.contains("require-resource-pack=false\n"), "{raw}");
+}
+
+#[test]
+fn history_samples_and_ram_alert_hysteresis() {
+    let (env, _t) = Env::mock("history");
+    let core = &env.core;
+    let _sd = create_server(core, "HistSrv", "1.21.4");
+
+    let h = ok(
+        core,
+        "GET",
+        &["servers", "HistSrv", "history"],
+        &[("range", "day")],
+        None,
+    );
+    assert_eq!(h["samples"], json!([]));
+    assert_eq!(h["range"], json!("day"));
+    let e = bad(
+        core,
+        "GET",
+        &["servers", "HistSrv", "history"],
+        &[("range", "month")],
+        None,
+    );
+    assert_eq!(e.message, "Invalid range (use day or week).");
+
+    crate::history::record_sample(core, "HistSrv", 12.345, 640.04, 3);
+    crate::history::record_sample(core, "HistSrv", 55.0, 900.0, 0);
+    let h = ok(
+        core,
+        "GET",
+        &["servers", "HistSrv", "history"],
+        &[("range", "day")],
+        None,
+    );
+    let s = h["samples"].as_array().unwrap();
+    assert_eq!(s.len(), 2);
+    assert_eq!(s[0]["cpu"], json!(12.3));
+    assert_eq!(s[0]["mem_mb"], json!(640.0));
+    assert_eq!(s[0]["players"], json!(3));
+    assert!(s[0]["t"].as_i64().unwrap() > 0);
+    let h = ok(
+        core,
+        "GET",
+        &["servers", "HistSrv", "history"],
+        &[("range", "week")],
+        None,
+    );
+    assert_eq!(h["samples"].as_array().unwrap().len(), 2);
+    assert_eq!(h["range"], json!("week"));
+    // History file lives under <home>/history/<server>.json
+    assert!(core
+        .paths
+        .home
+        .join("history")
+        .join("HistSrv.json")
+        .is_file());
+    crate::history::remove_history(core, "HistSrv");
+    let h = ok(
+        core,
+        "GET",
+        &["servers", "HistSrv", "history"],
+        &[("range", "day")],
+        None,
+    );
+    assert_eq!(h["samples"], json!([]));
+
+    // RAM alert hysteresis: one alert per crossing, re-arms only below 90% of the limit.
+    let mut alerted = std::collections::HashSet::new();
+    assert!(!crate::history::ram_alert_crosses(
+        &mut alerted,
+        "Srv",
+        400.0,
+        512
+    ));
+    assert!(crate::history::ram_alert_crosses(
+        &mut alerted,
+        "Srv",
+        512.0,
+        512
+    ));
+    assert!(!crate::history::ram_alert_crosses(
+        &mut alerted,
+        "Srv",
+        700.0,
+        512
+    ));
+    assert!(!crate::history::ram_alert_crosses(
+        &mut alerted,
+        "Srv",
+        480.0,
+        512
+    ));
+    assert!(alerted.contains("Srv"), "still alerted at 480 MB");
+    assert!(!crate::history::ram_alert_crosses(
+        &mut alerted,
+        "Srv",
+        300.0,
+        512
+    ));
+    assert!(!alerted.contains("Srv"), "re-armed below 90%");
+    assert!(crate::history::ram_alert_crosses(
+        &mut alerted,
+        "Srv",
+        520.0,
+        512
+    ));
+    assert!(!crate::history::ram_alert_crosses(
+        &mut alerted,
+        "Srv",
+        900.0,
+        0
+    ));
+    assert!(alerted.is_empty(), "limit 0 (off) clears the alert state");
+
+    // Meta setting through the API
+    let e = bad(
+        core,
+        "PUT",
+        &["servers", "HistSrv"],
+        &[],
+        Some(json!({"ram_alert_mb": 64})),
+    );
+    assert!(e.message.contains("at least 128 MB"), "{}", e.message);
+    ok(
+        core,
+        "PUT",
+        &["servers", "HistSrv"],
+        &[],
+        Some(json!({"ram_alert_mb": 1536})),
+    );
+    let info = ok(core, "GET", &["servers", "HistSrv"], &[], None);
+    assert_eq!(info["ram_alert_mb"], json!(1536));
+    ok(
+        core,
+        "PUT",
+        &["servers", "HistSrv"],
+        &[],
+        Some(json!({"ram_alert_mb": 0})),
+    );
+    let info = ok(core, "GET", &["servers", "HistSrv"], &[], None);
+    assert_eq!(info["ram_alert_mb"], json!(0));
+}
+
+#[test]
+fn new_properties_and_duplicate_server() {
+    let (env, _t) = Env::mock("dup");
+    let core = &env.core;
+    let sd = create_server(core, "DupSrv", "1.21.4");
+
+    let p = ok(core, "GET", &["servers", "DupSrv", "properties"], &[], None);
+    assert_eq!(p["props"]["hardcore"], json!("false"));
+    assert_eq!(p["props"]["generate-structures"], json!("true"));
+    assert_eq!(p["props"]["level-type"], json!("minecraft:normal"));
+    assert_eq!(p["props"]["resource-pack"], json!(""));
+    assert_eq!(p["props"]["resource-pack-sha1"], json!(""));
+    assert_eq!(p["props"]["resource-pack-prompt"], json!(""));
+    assert_eq!(p["props"]["require-resource-pack"], json!("false"));
+
+    let hex40 = "abcdef0123456789abcdef0123456789abcdef01";
+    ok(
+        core,
+        "PUT",
+        &["servers", "DupSrv", "properties"],
+        &[],
+        Some(json!({
+            "level-type": "flat",
+            "hardcore": true,
+            "generate-structures": false,
+            "resource-pack": "https://example.com/pack.zip",
+            "resource-pack-sha1": hex40,
+            "resource-pack-prompt": "Use the pack",
+            "require-resource-pack": true
+        })),
+    );
+    let p = ok(core, "GET", &["servers", "DupSrv", "properties"], &[], None);
+    assert_eq!(p["props"]["level-type"], json!("flat"));
+    assert_eq!(p["props"]["hardcore"], json!("true"));
+    assert_eq!(p["props"]["generate-structures"], json!("false"));
+    assert_eq!(
+        p["props"]["resource-pack"],
+        json!("https://example.com/pack.zip")
+    );
+    assert_eq!(p["props"]["resource-pack-sha1"], json!(hex40));
+    assert_eq!(p["props"]["resource-pack-prompt"], json!("Use the pack"));
+    assert_eq!(p["props"]["require-resource-pack"], json!("true"));
+
+    for bad_body in [
+        json!({"level-type": "moon"}),
+        json!({"resource-pack": "ftp://example.com/x.zip"}),
+        json!({"resource-pack-sha1": "not-a-hash"}),
+    ] {
+        bad(
+            core,
+            "PUT",
+            &["servers", "DupSrv", "properties"],
+            &[],
+            Some(bad_body.clone()),
+        );
+    }
+
+    // Prepare content to clone
+    fs::create_dir_all(sd.join("world")).unwrap();
+    fs::write(
+        sd.join("world").join("level.dat"),
+        test_level_dat(&[], 2, 0),
+    )
+    .unwrap();
+    fs::write(sd.join("plugins").join("Foo.jar"), b"foo-jar").unwrap();
+    fs::create_dir_all(sd.join("logs")).unwrap();
+    fs::write(sd.join("logs").join("latest.log"), b"log").unwrap();
+    fs::create_dir_all(sd.join("backups")).unwrap();
+    fs::write(sd.join("backups").join("old.zip"), b"zip").unwrap();
+    let old_meta = read_meta(&sd).unwrap();
+    let old_port = old_meta.port;
+
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "DupSrv", "duplicate"],
+        &[],
+        Some(json!({"name": "DupCopy"})),
+    );
+    assert_eq!(r["ok"], json!(true));
+    assert_eq!(r["name"], json!("DupCopy"));
+    let new_port = r["port"].as_i64().unwrap();
+    let sd2 = env.data().join("DupCopy");
+    assert!(sd2.is_dir());
+    let meta2 = read_meta(&sd2).unwrap();
+    assert_eq!(meta2.name, "DupCopy");
+    assert_eq!(meta2.port, new_port);
+    assert_ne!(new_port, old_port);
+    assert_eq!(
+        fs::read(sd2.join("plugins").join("Foo.jar")).unwrap(),
+        b"foo-jar"
+    );
+    assert!(sd2.join("world").join("level.dat").is_file());
+    let props2 = fs::read_to_string(sd2.join("server.properties")).unwrap();
+    assert!(
+        props2.contains(&format!("server-port={new_port}\n")),
+        "{props2}"
+    );
+    assert!(props2.contains("level-type=flat\n"), "{props2}");
+    assert!(!sd2.join("logs").exists());
+    assert!(!sd2.join("backups").exists());
+    // Same name again is rejected.
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "DupSrv", "duplicate"],
+        &[],
+        Some(json!({"name": "DupCopy"})),
+    );
+    assert_eq!(e.message, "A server with this name already exists.");
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "DupSrv", "duplicate"],
+        &[],
+        Some(json!({"name": "../evil"})),
+    );
+    assert!(e.message.contains("Invalid name"), "{}", e.message);
+
+    // Without content/worlds: settings only
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "DupSrv", "duplicate"],
+        &[],
+        Some(json!({"name": "DupLean", "include_content": false, "include_worlds": false})),
+    );
+    assert_eq!(r["name"], json!("DupLean"));
+    let sd3 = env.data().join("DupLean");
+    assert!(sd3.join("meta.json").is_file());
+    assert!(sd3.join("server.properties").is_file());
+    assert!(!sd3.join("plugins").exists());
+    assert!(!sd3.join("world").exists());
+    // New server appears in the normal listing and can be deleted.
+    let list = ok(core, "GET", &["servers"], &[], None);
+    let names: Vec<&str> = list["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert!(
+        names.contains(&"DupCopy") && names.contains(&"DupLean"),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn plugin_versions_channels_pinning_and_dependency_preview() {
+    let (env, t) = Env::mock("plugins2");
+    let core = &env.core;
+    let sd = create_server(core, "Plug2Srv", "1.21.4");
+    let mut meta = read_meta(&sd).unwrap();
+    meta.plugins.insert(
+        "modrinth:abc".to_string(),
+        crate::paths::PluginMeta {
+            source: "modrinth".to_string(),
+            id: "abc".to_string(),
+            title: "PlugA".to_string(),
+            file: "PlugA-1.0.jar".to_string(),
+            icon: String::new(),
+            author: "Auth".to_string(),
+            url: String::new(),
+            version: "1.0".to_string(),
+            version_id: "v1".to_string(),
+            pinned: false,
+            extra: Map::new(),
+        },
+    );
+    crate::paths::write_meta(&sd, &meta).unwrap();
+    fs::write(sd.join("plugins").join("PlugA-1.0.jar"), b"old").unwrap();
+
+    let mk = |id: &str, num: &str, vt: &str| {
+        json!({
+            "id": id,
+            "version_number": num,
+            "version_type": vt,
+            "name": num,
+            "date_published": "2026-01-01T00:00:00Z",
+            "downloads": 10,
+            "files": [{
+                "url": format!("https://cdn.example.com/{id}.jar"),
+                "filename": format!("{id}.jar"),
+                "primary": true,
+                "hashes": {}
+            }],
+            "dependencies": []
+        })
+    };
+    t.on_json(
+        "https://api.modrinth.com/v2/project/abc/version",
+        Ok(json!([
+            mk("vA", "2.0-alpha", "alpha"),
+            mk("vB", "2.0-beta", "beta"),
+            mk("vC", "2.0", "release"),
+            mk("vD", "1.9", "release")
+        ])),
+    );
+    t.on_json(
+        "https://api.modrinth.com/v2/project/abc",
+        Ok(json!({"title": "PlugA Project", "icon_url": ""})),
+    );
+
+    let versions_for = |channel: &str| -> Vec<String> {
+        let v = ok(
+            core,
+            "GET",
+            &["servers", "Plug2Srv", "plugins", "versions"],
+            &[("source", "modrinth"), ("id", "abc"), ("channel", channel)],
+            None,
+        );
+        v["versions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(versions_for("release"), vec!["vC", "vD"]);
+    assert_eq!(versions_for("beta"), vec!["vB", "vC", "vD"]);
+    assert_eq!(versions_for("alpha"), vec!["vA", "vB", "vC", "vD"]);
+    let v = ok(
+        core,
+        "GET",
+        &["servers", "Plug2Srv", "plugins", "versions"],
+        &[("source", "modrinth"), ("id", "abc")],
+        None,
+    );
+    assert_eq!(v["channel"], json!("release"));
+    assert_eq!(v["versions"][0]["version"], json!("2.0"));
+    assert_eq!(v["versions"][0]["type"], json!("release"));
+    assert_eq!(v["versions"][0]["filename"], json!("vC.jar"));
+    let e = bad(
+        core,
+        "GET",
+        &["servers", "Plug2Srv", "plugins", "versions"],
+        &[
+            ("source", "modrinth"),
+            ("id", "abc"),
+            ("channel", "nightly"),
+        ],
+        None,
+    );
+    assert_eq!(
+        e.message,
+        "Invalid release channel (use release, beta or alpha)."
+    );
+    let e = bad(
+        core,
+        "GET",
+        &["servers", "Plug2Srv", "plugins", "versions"],
+        &[("source", "spigot"), ("id", "abc")],
+        None,
+    );
+    assert_eq!(e.message, "Unknown source.");
+
+    // Install an exact version selected from the list (beta)
+    let beta_bytes = b"beta plugin jar";
+    t.on_json(
+        "https://api.modrinth.com/v2/version/vB",
+        Ok(json!({
+            "id": "vB",
+            "project_id": "abc",
+            "version_number": "2.0-beta",
+            "version_type": "beta",
+            "files": [{
+                "url": "https://cdn.example.com/PlugA-2.0-beta.jar",
+                "filename": "PlugA-2.0-beta.jar",
+                "primary": true,
+                "hashes": {"sha512": sha512_hex(beta_bytes)}
+            }],
+            "dependencies": []
+        })),
+    );
+    t.on_download("https://cdn.example.com/PlugA-2.0-beta.jar", beta_bytes);
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "Plug2Srv", "plugins", "install"],
+        &[],
+        Some(json!({"source": "modrinth", "id": "abc", "version_id": "vB"})),
+    );
+    assert_eq!(r["version"], json!("2.0-beta"));
+    assert_eq!(r["file"], json!("PlugA-2.0-beta.jar"));
+    assert!(sd.join("plugins").join("PlugA-2.0-beta.jar").is_file());
+    assert!(!sd.join("plugins").join("PlugA-1.0.jar").exists());
+    let meta = read_meta(&sd).unwrap();
+    assert_eq!(meta.plugins["modrinth:abc"].version_id, "vB");
+    assert_eq!(meta.plugins["modrinth:abc"].version, "2.0-beta");
+    // The wrong project for an explicit version is rejected.
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "Plug2Srv", "plugins", "install"],
+        &[],
+        Some(json!({"source": "modrinth", "id": "other", "version_id": "vB"})),
+    );
+    assert_eq!(
+        e.message,
+        "This version does not belong to the selected project."
+    );
+
+    // Pin: "Update all" skips it, check reports pinned, explicit update still works.
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "Plug2Srv", "plugins", "pin"],
+        &[],
+        Some(json!({"file": "PlugA-2.0-beta.jar", "pinned": true})),
+    );
+    assert_eq!(r["pinned"], json!(true));
+    let pl = ok(core, "GET", &["servers", "Plug2Srv", "plugins"], &[], None);
+    let item = pl["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["file"] == json!("PlugA-2.0-beta.jar"))
+        .unwrap();
+    assert_eq!(item["pinned"], json!(true));
+    let chk = ok(
+        core,
+        "POST",
+        &["servers", "Plug2Srv", "plugins", "check"],
+        &[],
+        None,
+    );
+    assert_eq!(chk["updates"]["PlugA-2.0-beta.jar"]["pinned"], json!(true));
+    assert_eq!(chk["updates"]["PlugA-2.0-beta.jar"]["update"], json!(true));
+    assert_eq!(chk["updates"]["PlugA-2.0-beta.jar"]["latest"], json!("2.0"));
+
+    t.on_download("https://cdn.example.com/vC.jar", b"release jar");
+    let downloads_before = t.download_calls().len();
+    let res = update_plugins(core, &sd, None).unwrap();
+    assert!(res.is_empty(), "pinned item skipped by Update all: {res:?}");
+    assert_eq!(t.download_calls().len(), downloads_before);
+    assert!(sd.join("plugins").join("PlugA-2.0-beta.jar").is_file());
+
+    let explicit: std::collections::HashSet<String> =
+        ["PlugA-2.0-beta.jar".to_string()].into_iter().collect();
+    let res = update_plugins(core, &sd, Some(explicit)).unwrap();
+    assert_eq!(res.len(), 1);
+    assert_eq!(res[0]["status"], json!("updated"));
+    assert_eq!(res[0]["version"], json!("2.0"));
+    assert!(sd.join("plugins").join("vC.jar").is_file());
+    let meta = read_meta(&sd).unwrap();
+    let p = &meta.plugins["modrinth:abc"];
+    assert_eq!(p.version_id, "vC");
+    assert_eq!(p.file, "vC.jar");
+    assert!(p.pinned, "updating keeps the pinned flag");
+
+    // Unpin
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "Plug2Srv", "plugins", "pin"],
+        &[],
+        Some(json!({"file": "vC.jar", "pinned": false})),
+    );
+    assert_eq!(r["pinned"], json!(false));
+    assert!(!read_meta(&sd).unwrap().plugins["modrinth:abc"].pinned);
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "Plug2Srv", "plugins", "pin"],
+        &[],
+        Some(json!({"file": "Missing.jar", "pinned": true})),
+    );
+    assert!(e.message.contains("not found"), "{}", e.message);
+
+    // Choose a channel instead of an exact version: beta picks vB even though vC is release
+    t.on_download("https://cdn.example.com/vB.jar", beta_bytes);
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "Plug2Srv", "plugins", "install"],
+        &[],
+        Some(json!({"source": "modrinth", "id": "abc", "channel": "beta"})),
+    );
+    assert_eq!(r["version"], json!("2.0-beta"));
+    assert_eq!(r["file"], json!("vB.jar"));
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "Plug2Srv", "plugins", "install"],
+        &[],
+        Some(json!({"source": "modrinth", "id": "abc"})),
+    );
+    assert_eq!(
+        r["version"],
+        json!("2.0"),
+        "default install stays on release"
+    );
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "Plug2Srv", "plugins", "install"],
+        &[],
+        Some(json!({"source": "modrinth", "id": "abc", "channel": "nightly"})),
+    );
+    assert_eq!(
+        e.message,
+        "Invalid release channel (use release, beta or alpha)."
+    );
+
+    // ---- Hangar version listing and exact version install
+    let lp_bytes = b"luckperms jar";
+    t.on_json(
+        "https://hangar.papermc.io/api/v1/projects/LuckPerms/versions?platform=PAPER&limit=25&platformVersion=1.21.4",
+        Ok(json!({"result": [
+            {"name": "5.4.1-SNAPSHOT", "channel": {"name": "Snapshot"}, "createdAt": "2026-02-01T00:00:00Z",
+             "downloads": {"PAPER": {"downloadUrl": "https://cdn.example.com/lp-snap.jar", "fileInfo": {"name": "lp-snap.jar", "sha256Hash": "aa"}}}},
+            {"name": "5.4.0-beta", "channel": {"name": "Beta"}, "createdAt": "2026-01-01T00:00:00Z",
+             "downloads": {"PAPER": {"downloadUrl": "https://cdn.example.com/lp-beta.jar", "fileInfo": {"name": "lp-beta.jar", "sha256Hash": "bb"}}}},
+            {"name": "5.4.0", "channel": {"name": "Release"}, "createdAt": "2025-12-01T00:00:00Z",
+             "downloads": {"PAPER": {"downloadUrl": "https://cdn.example.com/LuckPerms-5.4.0.jar", "fileInfo": {"name": "LuckPerms-5.4.0.jar", "sha256Hash": sha256_hex(lp_bytes)}}}}
+        ]})),
+    );
+    let versions_for = |channel: &str| -> Vec<(String, String)> {
+        let v = ok(
+            core,
+            "GET",
+            &["servers", "Plug2Srv", "plugins", "versions"],
+            &[
+                ("source", "hangar"),
+                ("id", "LuckPerms"),
+                ("channel", channel),
+            ],
+            None,
+        );
+        v["versions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| {
+                (
+                    x["id"].as_str().unwrap().to_string(),
+                    x["type"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        versions_for("release"),
+        vec![("5.4.0".to_string(), "release".to_string())]
+    );
+    assert_eq!(
+        versions_for("beta"),
+        vec![
+            ("5.4.0-beta".to_string(), "beta".to_string()),
+            ("5.4.0".to_string(), "release".to_string())
+        ]
+    );
+    assert_eq!(
+        versions_for("alpha"),
+        vec![
+            ("5.4.1-SNAPSHOT".to_string(), "alpha".to_string()),
+            ("5.4.0-beta".to_string(), "beta".to_string()),
+            ("5.4.0".to_string(), "release".to_string())
+        ]
+    );
+    t.on_json(
+        "https://hangar.papermc.io/api/v1/projects/LuckPerms/versions/5.4.0",
+        Ok(json!({
+            "name": "5.4.0",
+            "channel": {"name": "Release"},
+            "downloads": {"PAPER": {"downloadUrl": "https://cdn.example.com/LuckPerms-5.4.0.jar", "fileInfo": {"name": "LuckPerms-5.4.0.jar", "sha256Hash": sha256_hex(lp_bytes)}}}
+        })),
+    );
+    t.on_download("https://cdn.example.com/LuckPerms-5.4.0.jar", lp_bytes);
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "Plug2Srv", "plugins", "install"],
+        &[],
+        Some(json!({"source": "hangar", "id": "LuckPerms", "version_id": "5.4.0"})),
+    );
+    assert_eq!(r["file"], json!("LuckPerms-5.4.0.jar"));
+    assert_eq!(r["version"], json!("5.4.0"));
+    assert!(sd.join("plugins").join("LuckPerms-5.4.0.jar").is_file());
+
+    // ---- Dependency preview (recursive, pinned version, installed flag)
+    let psd = create_server(core, "PreviewSrv", "1.21.4");
+    let mut pmeta = read_meta(&psd).unwrap();
+    pmeta.plugins.insert(
+        "modrinth:depb".to_string(),
+        crate::paths::PluginMeta {
+            source: "modrinth".to_string(),
+            id: "depb".to_string(),
+            title: "Dep B".to_string(),
+            file: "DepB-1.0.jar".to_string(),
+            icon: String::new(),
+            author: String::new(),
+            url: String::new(),
+            version: "1.0".to_string(),
+            version_id: "vdepb-old".to_string(),
+            pinned: false,
+            extra: Map::new(),
+        },
+    );
+    crate::paths::write_meta(&psd, &pmeta).unwrap();
+    let root_version = json!({
+        "id": "vroot",
+        "project_id": "rootmod",
+        "version_number": "1.0",
+        "version_type": "release",
+        "files": [{
+            "url": "https://cdn.example.com/RootMod-1.0.jar",
+            "filename": "RootMod-1.0.jar",
+            "primary": true,
+            "hashes": {}
+        }],
+        "dependencies": [
+            {"project_id": "depa", "version_id": "vdepa", "dependency_type": "required"},
+            {"project_id": "depb", "dependency_type": "required"},
+            {"project_id": "optmod", "dependency_type": "optional"}
+        ]
+    });
+    t.on_json(
+        "https://api.modrinth.com/v2/project/rootmod/version",
+        Ok(json!([root_version.clone()])),
+    );
+    t.on_json(
+        "https://api.modrinth.com/v2/version/vroot",
+        Ok(root_version.clone()),
+    );
+    t.on_json(
+        "https://api.modrinth.com/v2/version/vdepa",
+        Ok(json!({
+            "id": "vdepa",
+            "project_id": "depa",
+            "version_number": "1.2",
+            "files": [{
+                "url": "https://cdn.example.com/DepA-1.2.jar",
+                "filename": "DepA-1.2.jar",
+                "primary": true,
+                "hashes": {}
+            }],
+            "dependencies": [
+                {"project_id": "depc", "dependency_type": "required"},
+                {"project_id": "rootmod", "dependency_type": "required"}
+            ]
+        })),
+    );
+    t.on_json(
+        "https://api.modrinth.com/v2/project/depb/version",
+        Ok(json!([mk("vdepb", "2.0", "release")])),
+    );
+    t.on_json(
+        "https://api.modrinth.com/v2/project/depc/version",
+        Ok(json!([mk("vdepc", "3.0", "release")])),
+    );
+    t.on_json(
+        "https://api.modrinth.com/v2/project/depa",
+        Ok(json!({"title": "Dep A", "icon_url": ""})),
+    );
+    t.on_json(
+        "https://api.modrinth.com/v2/project/depb",
+        Ok(json!({"title": "Dep B", "icon_url": ""})),
+    );
+    t.on_json(
+        "https://api.modrinth.com/v2/project/depc",
+        Ok(json!({"title": "Dep C", "icon_url": ""})),
+    );
+    t.on_json(
+        "https://api.modrinth.com/v2/project/alphaonly/version",
+        Ok(json!([mk("valpha", "9.9-alpha", "alpha")])),
+    );
+
+    let d = ok(
+        core,
+        "POST",
+        &["servers", "PreviewSrv", "plugins", "dependencies"],
+        &[],
+        Some(json!({"source": "modrinth", "id": "rootmod", "channel": "release"})),
+    );
+    let deps = d["dependencies"].as_array().unwrap();
+    assert_eq!(deps.len(), 3, "{d}");
+    assert_eq!(deps[0]["project_id"], json!("depa"));
+    assert_eq!(deps[0]["version_id"], json!("vdepa"));
+    assert_eq!(deps[0]["version"], json!("1.2"));
+    assert_eq!(deps[0]["title"], json!("Dep A"));
+    assert_eq!(deps[0]["installed"], json!(false));
+    assert_eq!(deps[1]["project_id"], json!("depb"));
+    assert_eq!(deps[1]["version_id"], json!("vdepb"));
+    assert_eq!(deps[1]["version"], json!("2.0"));
+    assert_eq!(deps[1]["title"], json!("Dep B"));
+    assert_eq!(deps[1]["installed"], json!(true));
+    assert_eq!(deps[1]["installed_version"], json!("1.0"));
+    assert_eq!(deps[2]["project_id"], json!("depc"));
+    assert_eq!(deps[2]["version_id"], json!("vdepc"));
+    assert_eq!(deps[2]["version"], json!("3.0"));
+    assert_eq!(deps[2]["installed"], json!(false));
+    let calls = t.json_calls();
+    assert!(
+        !calls.iter().any(|u| u.contains("optmod")),
+        "optional dependencies are not listed: {calls:?}"
+    );
+    // Explicit version_id previews the dependencies of that version.
+    let d = ok(
+        core,
+        "POST",
+        &["servers", "PreviewSrv", "plugins", "dependencies"],
+        &[],
+        Some(json!({"source": "modrinth", "id": "rootmod", "version_id": "vroot"})),
+    );
+    assert_eq!(d["dependencies"].as_array().unwrap().len(), 3);
+    // Channel with no matching release gives a clear message.
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "PreviewSrv", "plugins", "dependencies"],
+        &[],
+        Some(json!({"source": "modrinth", "id": "alphaonly", "channel": "release"})),
+    );
+    assert_eq!(
+        e.message,
+        "No release version of this plugin is compatible with Minecraft 1.21.4."
+    );
+    // Hangar previews have no required dependencies to list.
+    let d = ok(
+        core,
+        "POST",
+        &["servers", "PreviewSrv", "plugins", "dependencies"],
+        &[],
+        Some(json!({"source": "hangar", "id": "LuckPerms"})),
+    );
+    assert_eq!(d["dependencies"], json!([]));
 }
