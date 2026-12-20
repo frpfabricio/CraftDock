@@ -445,8 +445,8 @@ async function main() {
   step("checking server types, config and diagnostics");
   const typesRes = await api("GET", ["servertypes"]);
   const typeIds = (typesRes.types || []).map((t) => t.id);
-  eq(typeIds.length, 5, "servertypes count");
-  for (const id of ["paper", "purpur", "fabric", "forge", "neoforge"]) {
+  eq(typeIds.length, 7, "servertypes count");
+  for (const id of ["paper", "purpur", "fabric", "forge", "neoforge", "quilt", "vanilla"]) {
     check(typeIds.includes(id), `servertypes includes ${id}`);
   }
   for (const t of typesRes.types) {
