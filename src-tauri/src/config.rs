@@ -44,8 +44,22 @@ pub struct Config {
     /// Off by default; see `presence.rs`.
     #[serde(default)]
     pub discord_presence: bool,
+    /// Interface theme: "system", "light" or "dark".
+    #[serde(default = "default_theme")]
+    pub theme: String,
+    /// Interface size in percent (80 to 140).
+    #[serde(default = "default_ui_scale")]
+    pub ui_scale: i64,
     #[serde(flatten, default)]
     pub extra: Map<String, Value>,
+}
+
+fn default_theme() -> String {
+    "system".to_string()
+}
+
+fn default_ui_scale() -> i64 {
+    100
 }
 
 impl Default for Config {
@@ -58,6 +72,8 @@ impl Default for Config {
             notifications: true,
             close_to_tray: true,
             discord_presence: false,
+            theme: default_theme(),
+            ui_scale: default_ui_scale(),
             extra: Map::new(),
         }
     }
@@ -77,6 +93,12 @@ pub fn read_config(paths: &Paths) -> Config {
     }
     // Memory is always a multiple of 512 MB (same step as the UI slider).
     cfg.default_ram = ((cfg.default_ram + 256) / 512 * 512).clamp(512, 65536);
+    cfg.theme = match cfg.theme.trim().to_ascii_lowercase().as_str() {
+        "light" => "light".to_string(),
+        "dark" => "dark".to_string(),
+        _ => "system".to_string(),
+    };
+    cfg.ui_scale = cfg.ui_scale.clamp(80, 140);
     cfg
 }
 

@@ -28,6 +28,28 @@ pub struct MonState {
     pub last_history: HashMap<String, f64>,
     /// Servers currently above their configured RAM alert limit (re-arms after dropping below 90%).
     pub ram_alerted: HashSet<String>,
+    /// Servers that already received a low disk space notice (re-arms after free space grows).
+    pub low_disk: HashSet<String>,
+}
+
+/// Low disk space threshold: 1 GB free. Re-arms only after 1.5 GB free (avoids repeated notices).
+pub const LOW_DISK_BYTES: u64 = 1024 * 1024 * 1024;
+pub const LOW_DISK_REARM_BYTES: u64 = 1536 * 1024 * 1024;
+
+/// Returns Some(true) when a notice should be shown, Some(false) to clear the alert state,
+/// and None when nothing changes.
+pub fn low_disk_transition(free: u64, alerted: bool) -> Option<bool> {
+    if alerted {
+        if free >= LOW_DISK_REARM_BYTES {
+            Some(false)
+        } else {
+            None
+        }
+    } else if free < LOW_DISK_BYTES {
+        Some(true)
+    } else {
+        None
+    }
 }
 
 fn hhmm_to_secs(s: &str) -> Option<i64> {
@@ -127,7 +149,7 @@ impl Core {
     }
 
     /// Called by `Proc::finish` when a server process exits without being asked to stop.
-    pub fn on_unexpected_exit(&self, name: &str, ready: bool, code: i32) {
+    pub fn on_unexpected_exit(&self, name: &str, ready: bool, code: i32, safe_mode: bool) {
         if self.shutting_down.load(Ordering::SeqCst) {
             return;
         }
@@ -153,6 +175,12 @@ impl Core {
             &format!("CraftDock — {name}"),
             &format!("{diag_title}. Open CraftDock to see the details."),
         );
+        if safe_mode {
+            self.push_notice(format!(
+                "Server \"{name}\" stopped unexpectedly in safe mode ({code_txt}). Plugins/mods were restored; automatic crash restart was skipped."
+            ));
+            return;
+        }
         if !ready {
             self.push_notice(format!(
                 "Server \"{name}\" exited before it finished starting ({code_txt}). Check the console."
@@ -234,6 +262,7 @@ impl Core {
             }
             let Ok(meta) = read_meta(&sd) else { continue };
             let status = self.status_of(&name);
+            self.disk_tick(&name, &sd);
             self.history_tick(&name, &meta, status);
             self.tick_server(&name, &sd, &meta, status);
         }
@@ -244,6 +273,29 @@ impl Core {
         let now = now_unix_f64();
         for v in mon.crash_times.values_mut() {
             v.retain(|t| now - *t <= 600.0);
+        }
+    }
+
+    /// Warns once when the drive holding a server gets below 1 GB free.
+    fn disk_tick(&self, name: &str, sd: &std::path::Path) {
+        let Some((free, _)) = crate::win::free_space(sd) else {
+            return;
+        };
+        let alerted = self.mon.lock().unwrap().low_disk.contains(name);
+        match low_disk_transition(free, alerted) {
+            Some(true) => {
+                self.mon.lock().unwrap().low_disk.insert(name.to_string());
+                let mb = free / 1024 / 1024;
+                let msg = format!(
+                    "Low disk space for server \"{name}\": only {mb} MB free. Backups and changes may fail. Free some space on this drive."
+                );
+                self.os_notify("CraftDock", &msg);
+                self.push_notice(msg);
+            }
+            Some(false) => {
+                self.mon.lock().unwrap().low_disk.remove(name);
+            }
+            None => {}
         }
     }
 

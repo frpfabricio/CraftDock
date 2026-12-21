@@ -128,8 +128,8 @@ export const tabs = {
   "The server is running: files cannot be deleted right now, folders cannot be renamed or moved, and config edits only apply on the next start. You can still drag and drop files to upload.": "O servidor está em execução: não é possível excluir arquivos agora, renomear ou mover pastas, e edições de configuração só valem na próxima inicialização. Você ainda pode arrastar e soltar arquivos para enviar.",
 
   // Worlds tab
-  "Delete the world \"{name}\"?\nThis cannot be undone (make a backup first if you want to keep it). The server creates a new world on the next start.": "Excluir o mundo \"{name}\"?\nIsso não pode ser desfeito (faça um backup antes se quiser mantê-lo). O servidor cria um novo mundo na próxima inicialização.",
-  "World deleted.": "Mundo excluído.",
+  "Delete the world \"{name}\"?\nIt is moved to the Trash and can be restored for 7 days. The server creates a new world on the next start.": "Excluir o mundo \"{name}\"?\nEle vai para a Lixeira e pode ser restaurado por 7 dias. O servidor cria um mundo novo na próxima inicialização.",
+  "World moved to the Trash.": "Mundo movido para a Lixeira.",
   "World": "Mundo",
   "Last modified": "Última modificação",
   "Open folder": "Abrir pasta",
@@ -142,7 +142,11 @@ export const tabs = {
   "\n{n} file(s) in use were skipped.": "\n{n} arquivo(s) em uso foram ignorados.",
   "Restore \"{file}\"?\nThe current state is saved first in a \"before-restore\" backup.": "Restaurar \"{file}\"?\nO estado atual é salvo antes em um backup \"before-restore\".",
   "Backup restored!": "Backup restaurado!",
-  "Delete the backup \"{file}\"?": "Excluir o backup \"{file}\"?",
+  "Move the backup \"{file}\" to the Trash?\nIt can be restored for 7 days.": "Mover o backup \"{file}\" para a Lixeira?\nEle pode ser restaurado por 7 dias.",
+  "Backup moved to the Trash.": "Backup movido para a Lixeira.",
+  "Restore test passed: {n} world(s) can be read from \"{file}\"{names}.": "Teste de restauração aprovado: {n} mundo(s) podem ser lidos de \"{file}\"{names}.",
+  "Checks that this backup can be restored into a temporary folder (the server is not changed)": "Verifica se este backup pode ser restaurado em uma pasta temporária (o servidor não é alterado)",
+  "Test restore": "Testar restauração",
   "Backup is intact.": "O backup está intacto.",
   "Create backup now": "Criar backup agora",
   "The server is running: CraftDock pauses saving for a few seconds so the backup is consistent.": "O servidor está em execução: o CraftDock pausa o salvamento por alguns segundos para que o backup seja consistente.",

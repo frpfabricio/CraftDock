@@ -1,6 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { api } from "./api";
+import {
+  applyTheme,
+  applyUiScale,
+  DEFAULT_UI_SCALE,
+  MAX_UI_SCALE,
+  MIN_UI_SCALE,
+  normalizeScale,
+  normalizeTheme,
+  type ThemeMode,
+} from "./appearance";
 import { DiagnosticsPanel } from "./DiagnosticsPanel";
 import { Icon } from "./icons";
 import { useI18n, type Lang } from "./i18n";
@@ -23,12 +33,13 @@ export function AppSettingsModal({
   const { busy: installBusy, run: runInstall } = useRun();
 
   const [page, setPage] = useState(
-    ["language", "behavior", "discord", "java", "updates", "diagnostics"].includes(initialPage)
+    ["language", "appearance", "behavior", "discord", "java", "updates", "diagnostics"].includes(initialPage)
       ? initialPage
       : "language",
   );
   const [ji, setJi] = useState<JavaInfo | null>(null);
   const [cfg, setCfg] = useState<AppConfig | null>(null);
+  const [scale, setScale] = useState(DEFAULT_UI_SCALE);
   const [installingMajor, setInstallingMajor] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [javaPath, setJavaPath] = useState("");
@@ -55,6 +66,7 @@ export function AppSettingsModal({
       t("Interface"),
       [
         ["language", t("Language"), "globe"],
+        ["appearance", t("Appearance"), "sliders"],
         ["behavior", t("Notifications and tray"), "sliders"],
         ["discord", t("Discord"), "users"],
       ],
@@ -89,6 +101,54 @@ export function AppSettingsModal({
       /* optional settings */
     }
   };
+
+  // Follow the stored interface size when the config loads or reloads.
+  useEffect(() => {
+    if (cfg) setScale(normalizeScale(cfg.ui_scale));
+  }, [cfg?.ui_scale]);
+
+  const saveTheme = async (v: ThemeMode) => {
+    if (!cfg) return;
+    const prev = normalizeTheme(cfg.theme);
+    applyTheme(v);
+    const r = await runJava(
+      () => api.put<{ theme?: string }>("config", { theme: v }),
+      t("Theme saved."),
+    );
+    if (r) {
+      applyTheme(r.theme ?? v);
+      await loadConfig();
+    } else {
+      applyTheme(prev);
+    }
+  };
+
+  const saveUiScale = async (v: number) => {
+    if (!cfg) return;
+    applyUiScale(v);
+    const r = await runJava(
+      () => api.put<{ ok?: boolean; ui_scale?: number }>("config", { ui_scale: v }),
+      t("Interface size saved."),
+    );
+    if (r) {
+      await loadConfig();
+    } else {
+      const old = normalizeScale(cfg.ui_scale);
+      setScale(old);
+      applyUiScale(old);
+    }
+  };
+
+  // Save the interface size a moment after the slider stops moving.
+  useEffect(() => {
+    if (!cfg) return;
+    const saved = normalizeScale(cfg.ui_scale);
+    if (scale === saved) return;
+    const id = window.setTimeout(() => {
+      saveUiScale(scale);
+    }, 500);
+    return () => window.clearTimeout(id);
+  }, [scale, cfg?.ui_scale]);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -362,6 +422,83 @@ export function AppSettingsModal({
               <option value="pt-BR">Português (Brasil)</option>
             </select>
           </SRow>
+        </>
+      );
+    }
+    if (page === "appearance") {
+      const theme = normalizeTheme(cfg?.theme);
+      const themeChoices: [ThemeMode, string][] = [
+        ["system", t("System")],
+        ["light", t("Light")],
+        ["dark", t("Dark")],
+      ];
+      const pct = ((scale - MIN_UI_SCALE) / (MAX_UI_SCALE - MIN_UI_SCALE)) * 100;
+      return (
+        <>
+          <STitle>{t("Appearance")}</STitle>
+          <p className="muted small" style={{ margin: "4px 0 0" }}>
+            {t("Choose the colors and the size of the interface. Changes apply immediately.")}
+          </p>
+          <SRow label={t("Theme")} desc={t("System follows the Windows light or dark mode.")}>
+            <div className="seg">
+              {themeChoices.map(([id, lb]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={theme === id ? "on" : ""}
+                  disabled={!cfg || javaBusy}
+                  onClick={() => saveTheme(id)}
+                >
+                  {lb}
+                </button>
+              ))}
+            </div>
+          </SRow>
+          <SRow
+            label={t("Interface size")}
+            desc={t("Zoom the whole app (text, buttons and tables) from 80% to 140%.")}
+          >
+            <div className="memslider" style={{ width: 280 }}>
+              <div className="memtop">
+                <input
+                  type="range"
+                  min={MIN_UI_SCALE}
+                  max={MAX_UI_SCALE}
+                  step={5}
+                  value={scale}
+                  disabled={!cfg || javaBusy}
+                  style={{ "--pct": `${pct}%` } as CSSProperties}
+                  aria-label={t("Interface size")}
+                  onChange={(e) => {
+                    const v = normalizeScale(+e.target.value);
+                    setScale(v);
+                    applyUiScale(v);
+                  }}
+                />
+                <div className="membox">
+                  <span>{scale}%</span>
+                </div>
+              </div>
+              <div className="memticks">
+                <span>80%</span>
+                <span className="membadge">{scale}%</span>
+                <span>140%</span>
+              </div>
+            </div>
+          </SRow>
+          <div className="row" style={{ marginTop: 12 }}>
+            <button
+              type="button"
+              disabled={!cfg || javaBusy || scale === DEFAULT_UI_SCALE}
+              onClick={() => {
+                setScale(DEFAULT_UI_SCALE);
+                applyUiScale(DEFAULT_UI_SCALE);
+              }}
+            >
+              <Icon name="refresh" size={15} />
+              {t("Reset to 100%")}
+            </button>
+          </div>
         </>
       );
     }

@@ -126,4 +126,7 @@ export const content = {
   "Hangar plugins manage their own dependencies; nothing else will be installed.": "Plugins do Hangar cuidam das próprias dependências; nada mais será instalado.",
   "No required dependencies.": "Nenhuma dependência obrigatória.",
   "Install {version}": "Instalar {version}",
+  "Only content compatible with Minecraft {mc} on {label} is shown.": "Só aparece conteúdo compatível com Minecraft {mc} no {label}.",
+  "No compatible content found for Minecraft {mc} on {label}.": "Nenhum conteúdo compatível encontrado para Minecraft {mc} no {label}.",
+  "Only versions compatible with Minecraft {mc} on {label} are listed.": "Só são listadas versões compatíveis com Minecraft {mc} no {label}.",
 } as const;

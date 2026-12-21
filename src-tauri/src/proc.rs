@@ -33,13 +33,21 @@ pub struct Proc {
     pub stop_requested: AtomicBool,
     players: Mutex<HashSet<String>>,
     pub started: f64,
+    /// True when the server was started in safe mode (without plugins/mods).
+    pub safe_mode: bool,
     finished: Mutex<bool>,
     finished_cv: Condvar,
     core: Weak<Core>,
 }
 
 impl Proc {
-    pub fn new(core: Weak<Core>, name: &str, sdir: Option<PathBuf>, mut child: Child) -> Arc<Self> {
+    pub fn new(
+        core: Weak<Core>,
+        name: &str,
+        sdir: Option<PathBuf>,
+        mut child: Child,
+        safe_mode: bool,
+    ) -> Arc<Self> {
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
         let stdin = child.stdin.take();
@@ -58,6 +66,7 @@ impl Proc {
             stop_requested: AtomicBool::new(false),
             players: Mutex::new(HashSet::new()),
             started: now_unix_f64(),
+            safe_mode,
             finished: Mutex::new(false),
             finished_cv: Condvar::new(),
             core,
@@ -253,6 +262,16 @@ impl Proc {
         }
         if let Some(core) = self.core.upgrade() {
             crate::java::clear_pid(&core, &self.name, self.pid);
+            if self.safe_mode {
+                if let Some(sd) = &self.sdir {
+                    if let Err(e) = core.restore_after_safe_mode(&self.name, sd) {
+                        core.push_notice(format!(
+                            "Could not restore plugins/mods after safe mode on \"{}\": {e}",
+                            self.name
+                        ));
+                    }
+                }
+            }
             if exited && ready {
                 if let Some(sd) = &self.sdir {
                     let _ = core.auto_backup(&self.name, sd);
@@ -264,7 +283,7 @@ impl Proc {
                 .map(|p| Arc::ptr_eq(&p, self))
                 .unwrap_or(false);
             if exited && !intentional && is_current {
-                core.on_unexpected_exit(&self.name, ready, exit_code);
+                core.on_unexpected_exit(&self.name, ready, exit_code, self.safe_mode);
             }
         }
         // Close stdin so the child side sees EOF.

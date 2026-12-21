@@ -1,4 +1,5 @@
-:root {
+:root,
+:root[data-theme="light"] {
   --bg: #f1f3f6;
   --panel: #ffffff;
   --soft: #f5f7f9;
@@ -22,10 +23,12 @@
   --radius: 14px;
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  color-scheme: light;
 }
 
+/* Theme "system": follow Windows. An explicit theme="light" always stays light. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0f1215;
     --panel: #171b20;
     --soft: #1f242a;
@@ -45,7 +48,32 @@
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.35);
     --shadow-lg: 0 24px 70px rgba(0, 0, 0, 0.6);
+    color-scheme: dark;
   }
+}
+
+/* Theme "dark" even when Windows is in light mode. */
+:root[data-theme="dark"] {
+  --bg: #0f1215;
+  --panel: #171b20;
+  --soft: #1f242a;
+  --soft2: #262c33;
+  --ink: #e9edf1;
+  --mute: #8e99a4;
+  --line: #283038;
+  --line-strong: #3a444e;
+  --accent: #ef5a16;
+  --accent-ink: #ffffff;
+  --accent-soft: #3a2114;
+  --danger: #e5675a;
+  --danger-soft: #3a1f1c;
+  --warn: #e0b050;
+  --code: #090b0d;
+  --codeink: #dde3e8;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 24px 70px rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
 }
 
 * {
@@ -1771,9 +1799,13 @@ textarea.ed {
   margin-top: auto;
   padding-top: 6px;
   flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.side-settings {
+.side-settings,
+.side-trash {
   width: 100%;
   justify-content: flex-start;
   gap: 10px;
@@ -1786,7 +1818,8 @@ textarea.ed {
   box-shadow: var(--shadow-sm);
 }
 
-.side-settings:hover:not(:disabled) {
+.side-settings:hover:not(:disabled),
+.side-trash:hover:not(:disabled) {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
@@ -1993,11 +2026,17 @@ textarea.ed {
 }
 
 @media (prefers-color-scheme: dark) {
-  .pill.good {
+  :root:not([data-theme="light"]) .pill.good {
     color: #62c98b;
     border-color: rgba(98, 201, 139, 0.4);
     background: rgba(98, 201, 139, 0.12);
   }
+}
+
+:root[data-theme="dark"] .pill.good {
+  color: #62c98b;
+  border-color: rgba(98, 201, 139, 0.4);
+  background: rgba(98, 201, 139, 0.12);
 }
 
 /* ---------- onboarding (first run) ---------- */
@@ -2125,11 +2164,17 @@ textarea.ed {
 }
 
 @media (prefers-color-scheme: dark) {
-  .ob-step.ok .ob-mark {
+  :root:not([data-theme="light"]) .ob-step.ok .ob-mark {
     color: #62c98b;
     border-color: rgba(98, 201, 139, 0.4);
     background: rgba(98, 201, 139, 0.1);
   }
+}
+
+:root[data-theme="dark"] .ob-step.ok .ob-mark {
+  color: #62c98b;
+  border-color: rgba(98, 201, 139, 0.4);
+  background: rgba(98, 201, 139, 0.1);
 }
 
 /* ---------- updates page ---------- */

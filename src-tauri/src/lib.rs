@@ -25,6 +25,7 @@ mod server;
 mod servertypes;
 #[cfg(test)]
 mod tests;
+mod trash;
 mod update_assist;
 mod util;
 mod win;
@@ -166,6 +167,8 @@ impl Core {
                     "close_to_tray": cfg.close_to_tray,
                     "discord_presence": cfg.discord_presence,
                     "discord_presence_available": presence::app_id().is_some(),
+                    "theme": cfg.theme,
+                    "ui_scale": cfg.ui_scale,
                 }));
             }
             if method == "PUT" || method == "POST" {
@@ -198,6 +201,24 @@ impl Core {
                         return Err(ApiError::new("Invalid value for discord_presence."));
                     }
                 }
+                if let Some(v) = body_ref.get("theme") {
+                    match v.as_str() {
+                        Some(s)
+                            if matches!(
+                                s.trim().to_ascii_lowercase().as_str(),
+                                "system" | "light" | "dark"
+                            ) =>
+                        {
+                            cfg.theme = s.trim().to_ascii_lowercase();
+                        }
+                        _ => {
+                            return Err(ApiError::new("Invalid theme (use system, light or dark)."))
+                        }
+                    }
+                }
+                if let Some(v) = body_ref.get("ui_scale") {
+                    cfg.ui_scale = parse_int_value(v, "ui_scale", 80, 140)?;
+                }
                 config::write_config(&self.paths, &cfg)?;
                 self.diag(&format!("Config updated (language: {})", cfg.language));
                 // Apply the Discord setting right away instead of waiting for the next tick.
@@ -208,7 +229,28 @@ impl Core {
                     "notifications": cfg.notifications,
                     "close_to_tray": cfg.close_to_tray,
                     "discord_presence": cfg.discord_presence,
+                    "theme": cfg.theme,
+                    "ui_scale": cfg.ui_scale,
                 }));
+            }
+        }
+        if seg.len() == 1 && seg[0] == "trash" && method == "GET" {
+            return Ok(self.trash_list());
+        }
+        if seg.len() == 2 && seg[0] == "trash" && method == "POST" {
+            if seg[1] == "empty" {
+                return self.trash_empty();
+            }
+            if seg[1] == "restore" || seg[1] == "delete" {
+                let id = match body_ref.get("id") {
+                    Some(Value::String(s)) => s.clone(),
+                    _ => return Err(ApiError::new("Invalid trash item.")),
+                };
+                if seg[1] == "restore" {
+                    return self.trash_restore(&id);
+                }
+                self.trash_delete(&id)?;
+                return Ok(json!({ "ok": true }));
             }
         }
         if seg.len() == 1 && seg[0] == "dashboard" && method == "GET" {
@@ -254,7 +296,7 @@ impl Core {
                 limit = 20;
             }
             return if src == "hangar" {
-                if crate::servertypes::is_modded(&stype) {
+                if !plugins::hangar_allowed(&stype) {
                     return Err(ApiError::new(
                         "Hangar is only available for Paper and Purpur servers.",
                     ));
@@ -342,8 +384,12 @@ impl Core {
             ("paper", "POST") => return self.paper_download(&name),
             ("export", "POST") => return import::export(self, &name, body_ref.get("dest")),
             ("start", "POST") => {
-                self.start_server(&name)?;
-                return Ok(json!({ "ok": true }));
+                let safe_mode = body_ref
+                    .get("safe_mode")
+                    .map(crate::core::value_truthy)
+                    .unwrap_or(false);
+                self.start_server_with_mode(&name, safe_mode)?;
+                return Ok(json!({ "ok": true, "safe_mode": safe_mode }));
             }
             ("stop", "POST") => {
                 self.stop_server(&name)?;
@@ -469,6 +515,13 @@ impl Core {
                     _ => return Err(ApiError::new("Invalid backup name.")),
                 };
                 return self.backup_verify(&name, &file);
+            }
+            ("backups", "POST") if sub == "test" => {
+                let file = match body_ref.get("file") {
+                    Some(Value::String(s)) => safe_zip(s)?,
+                    _ => return Err(ApiError::new("Invalid backup name.")),
+                };
+                return self.backup_test_restore(&name, &file);
             }
             ("files", "GET") if sub.is_empty() => {
                 return files::files_list(&sd, qs_get(qs, "path", ""));

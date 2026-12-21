@@ -5,6 +5,15 @@ All notable changes to CraftDock are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-21
+
+### Added
+
+- A seven-day Trash with restore and permanent-delete actions for servers, worlds and backups; safe mode for diagnosing mod/plugin issues; and temporary backup-restore testing.
+- Automatic safety backups before risky server, world, mod/plugin and pack changes, with a five-backup retention limit for `before-*` backups.
+- In-app notices for low disk space and automatic-backup results, plus light/dark/system themes and adjustable interface scaling.
+- Strict Minecraft-version and server-type compatibility checks for Modrinth mods/plugins and Paper/Purpur-only Hangar plugins.
+
 ## [1.3.0] - 2026-12-20
 
 ### Added

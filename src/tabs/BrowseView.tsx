@@ -40,7 +40,8 @@ export function BrowseView({
   const U = (p: string) => `servers/${enc(cur)}/${p}`;
   const label = typeLabel(meta.server_type);
   const modded = isModded(meta.server_type);
-  const bsrc = modded ? "modrinth" : b.src;
+  const hangarOk = meta.server_type === "paper" || meta.server_type === "purpur";
+  const bsrc = hangarOk ? b.src : "modrinth";
 
   const [installed, setInstalled] = useState<Set<string>>(new Set());
   const [last, setLast] = useState<{ results: SearchResult[]; total: number }>({ results: [], total: 0 });
@@ -282,6 +283,13 @@ export function BrowseView({
           <div className="small muted">
             {t("Installing to {name} · Minecraft {mc} · {label}", { name: meta.name, mc: meta.mc_version, label })}
           </div>
+          <div className="small muted">
+            <Icon name="lock" size={12} />{" "}
+            {t("Only content compatible with Minecraft {mc} on {label} is shown.", {
+              mc: meta.mc_version,
+              label,
+            })}
+          </div>
         </div>
       </div>
       <div className="row">
@@ -289,7 +297,7 @@ export function BrowseView({
           {(
             [
               ["modrinth", "Modrinth"],
-              ...(modded ? [] : [["hangar", "Hangar"]]),
+              ...(hangarOk ? [["hangar", "Hangar"]] : []),
             ] as [PanelState["browse"]["src"], string][]
           ).map(([k, lb]) => (
             <button
@@ -423,7 +431,10 @@ export function BrowseView({
         })
       ) : (
         <p className="muted" style={{ textAlign: "center", padding: 26 }}>
-          {t("Nothing found for Minecraft {mc}.", { mc: meta.mc_version })}
+          {t("No compatible content found for Minecraft {mc} on {label}.", {
+            mc: meta.mc_version,
+            label,
+          })}
         </p>
       )}
       {!searching && !searchErr && <div className="pager" style={{ margin: "12px 0" }}>{pager()}</div>}
@@ -440,6 +451,12 @@ export function BrowseView({
           <div className="db">
             <p className="small muted" style={{ marginTop: 0 }}>
               {t("Choose which version to install on {name}.", { name: meta.name })}
+            </p>
+            <p className="small muted" style={{ margin: "0 0 10px" }}>
+              {t("Only versions compatible with Minecraft {mc} on {label} are listed.", {
+                mc: meta.mc_version,
+                label,
+              })}
             </p>
 
             <b>{t("Release channel")}</b>

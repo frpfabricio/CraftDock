@@ -137,12 +137,15 @@ export function WorldsTab({
     if (
       await ask(
         t(
-          'Delete the world "{name}"?\nThis cannot be undone (make a backup first if you want to keep it). The server creates a new world on the next start.',
+          'Delete the world "{name}"?\nIt is moved to the Trash and can be restored for 7 days. The server creates a new world on the next start.',
           { name: w.name },
         ),
       )
     ) {
-      const r = await run(() => api.post(U("worlds/delete"), { name: w.name }), t("World deleted."));
+      const r = await run(
+        () => api.post(U("worlds/delete"), { name: w.name }),
+        t("World moved to the Trash."),
+      );
       if (r) {
         await load();
         onReload();

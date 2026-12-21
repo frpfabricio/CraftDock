@@ -20,6 +20,7 @@ pub struct Paths {
     pub backups: PathBuf,
     pub auto_backups: PathBuf,
     pub logs: PathBuf,
+    pub trash: PathBuf,
 }
 
 impl Paths {
@@ -44,6 +45,7 @@ impl Paths {
             backups: home.join("Backups"),
             auto_backups: home.join("AutoBackups"),
             logs,
+            trash: home.join("Trash"),
             home,
             base,
         }
@@ -269,6 +271,9 @@ pub struct Meta {
     /// RAM usage alert limit in MB (0 = off).
     #[serde(default)]
     pub ram_alert_mb: i64,
+    /// True while the running server was started without plugins/mods (safe mode).
+    #[serde(default)]
+    pub safe_mode_active: bool,
     #[serde(flatten, default)]
     pub extra: Map<String, Value>,
 }
@@ -317,6 +322,7 @@ impl Meta {
             java_path: String::new(),
             auto_restart_crash: false,
             ram_alert_mb: 0,
+            safe_mode_active: false,
             extra: Map::new(),
         }
     }

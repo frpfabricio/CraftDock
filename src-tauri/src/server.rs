@@ -468,7 +468,8 @@ impl Core {
         if self.status_of(name) != "stopped" {
             return Err(ApiError::new("Stop the server before deleting."));
         }
-        fs::remove_dir_all(&sd)?;
+        // Deleting a server moves it to the trash so it can be restored by mistake.
+        self.trash_add("server", name, name, &sd)?;
         let _ = fs::remove_dir_all(self.paths.auto_backups.join(name));
         self.running.lock().unwrap().remove(name);
         self.clear_diagnosis(name);
@@ -525,7 +526,7 @@ impl Core {
                 }
                 let fname = entry.file_name().to_string_lossy().to_string();
                 let low = fname.to_lowercase();
-                if skip_top.contains(&low.as_str()) {
+                if skip_top.contains(&low.as_str()) || low.starts_with(".safe-mode-") {
                     continue;
                 }
                 let ft = entry.file_type()?;
@@ -694,6 +695,119 @@ impl Core {
     }
 
     pub fn start_server(&self, name: &str) -> ApiResult<()> {
+        self.start_server_with_mode(name, false)
+    }
+
+    /// Moves `plugins/` or `mods/` to a hidden backup folder before safe mode starts.
+    fn enable_safe_mode_folder(&self, sd: &Path, stype: &str) -> ApiResult<bool> {
+        let folder = content_folder(stype);
+        let cdir = sd.join(folder);
+        let sdir = sd.join(format!(".safe-mode-{folder}"));
+        if is_symlink(&cdir) || is_symlink(&sdir) {
+            return Err(ApiError::new(
+                "Refusing to use safe mode on a symbolic link.",
+            ));
+        }
+        if cdir.is_dir() {
+            if sdir.exists() {
+                return Err(ApiError::new(
+                    "A previous safe mode folder still exists. Restart CraftDock to recover it.",
+                ));
+            }
+            fs::rename(&cdir, &sdir)?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    fn restore_safe_mode_folder(&self, sd: &Path, stype: &str) -> ApiResult<()> {
+        let folder = content_folder(stype);
+        let cdir = sd.join(folder);
+        let sdir = sd.join(format!(".safe-mode-{folder}"));
+        if is_symlink(&cdir) || is_symlink(&sdir) {
+            return Err(ApiError::new(
+                "Refusing to restore safe mode folders through a symbolic link.",
+            ));
+        }
+        if !sdir.is_dir() {
+            return Ok(());
+        }
+        if !cdir.exists() {
+            fs::rename(&sdir, &cdir)?;
+            return Ok(());
+        }
+        // Both exist: merge the saved content back without overwriting newer files.
+        if cdir.is_dir() {
+            if let Ok(rd) = fs::read_dir(&sdir) {
+                for e in rd.flatten() {
+                    let target = cdir.join(e.file_name());
+                    if !target.exists() {
+                        let _ = fs::rename(e.path(), target);
+                    }
+                }
+            }
+            let _ = fs::remove_dir(&sdir);
+        }
+        Ok(())
+    }
+
+    /// Puts the plugins/mods folder back after a safe mode run and clears the flag.
+    pub fn restore_after_safe_mode(&self, name: &str, sd: &Path) -> ApiResult<()> {
+        let meta = read_meta(sd)?;
+        let stype = normalize_type(&meta.server_type).unwrap_or_else(|_| "paper".to_string());
+        self.restore_safe_mode_folder(sd, &stype)?;
+        let mut meta = read_meta(sd)?;
+        if meta.safe_mode_active {
+            meta.safe_mode_active = false;
+            write_meta(sd, &meta)?;
+        }
+        self.diag(&format!(
+            "Safe mode ended on server \"{name}\"; plugins/mods restored"
+        ));
+        Ok(())
+    }
+
+    /// Repairs leftover safe mode folders if CraftDock closed while a server was in safe mode.
+    pub fn recover_safe_mode(&self) {
+        let Ok(rd) = fs::read_dir(&self.paths.data) else {
+            return;
+        };
+        for entry in rd.flatten() {
+            let sd = entry.path();
+            if !sd.is_dir() || is_symlink(&sd) || !sd.join("meta.json").is_file() {
+                continue;
+            }
+            let Ok(meta) = read_meta(&sd) else { continue };
+            let stype = normalize_type(&meta.server_type).unwrap_or_else(|_| "paper".to_string());
+            let folder = content_folder(&stype);
+            let sdir = sd.join(format!(".safe-mode-{folder}"));
+            if !sdir.is_dir() || is_symlink(&sdir) {
+                continue;
+            }
+            if let Err(e) = self.restore_safe_mode_folder(&sd, &stype) {
+                self.diag(&format!(
+                    "Could not recover safe mode folder in {}: {e}",
+                    sd.display()
+                ));
+                continue;
+            }
+            if let Ok(mut meta) = read_meta(&sd) {
+                if meta.safe_mode_active {
+                    meta.safe_mode_active = false;
+                    let _ = write_meta(&sd, &meta);
+                }
+            }
+            self.diag(&format!(
+                "Recovered plugins/mods folder left by safe mode in {}",
+                sd.display()
+            ));
+        }
+    }
+
+    /// Starts a server. With `safe_mode = true` the plugins/mods folder is moved aside so the
+    /// server starts without content; it is restored when the server stops.
+    pub fn start_server_with_mode(&self, name: &str, safe_mode: bool) -> ApiResult<()> {
         let sd = self.sdir_of(name)?;
         let srv = self.server_lock(name);
         let _sg = srv.lock();
@@ -759,19 +873,45 @@ impl Core {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        let child = cmd
-            .spawn()
-            .map_err(|e| ApiError::with_code(format!("Could not start Java: {e}"), 500))?;
+        // Safe mode: move plugins/mods away. A normal start restores any leftover folder first.
+        let folder = content_folder(&stype);
+        let safe_dir = sd.join(format!(".safe-mode-{folder}"));
+        let content_dir = sd.join(folder);
+        let safe_moved = if safe_mode {
+            self.enable_safe_mode_folder(&sd, &stype)?
+        } else {
+            self.restore_safe_mode_folder(&sd, &stype)?;
+            false
+        };
+        let child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                if safe_moved && safe_dir.is_dir() && !content_dir.exists() {
+                    let _ = fs::rename(&safe_dir, &content_dir);
+                }
+                return Err(ApiError::with_code(
+                    format!("Could not start Java: {e}"),
+                    500,
+                ));
+            }
+        };
         // Tie the Java child to CraftDock: Windows kills it if CraftDock exits or crashes.
         crate::win::assign_child(&child);
         crate::java::write_pid(self, name, child.id());
         self.mon.lock().unwrap().auto_restart_pending.remove(name);
         self.clear_diagnosis(name);
-        let proc_ = Proc::new(self.self_weak(), name, Some(sd), child);
+        if let Ok(mut mt) = read_meta(&sd) {
+            if mt.safe_mode_active != safe_mode {
+                mt.safe_mode_active = safe_mode;
+                let _ = write_meta(&sd, &mt);
+            }
+        }
+        let proc_ = Proc::new(self.self_weak(), name, Some(sd), child, safe_mode);
         self.running.lock().unwrap().insert(name.to_string(), proc_);
         self.diag(&format!(
-            "Started server \"{name}\" ({})",
-            type_label(&stype)
+            "Started server \"{name}\" ({}{})",
+            type_label(&stype),
+            if safe_mode { ", safe mode" } else { "" }
         ));
         Ok(())
     }
@@ -936,6 +1076,7 @@ impl Core {
             ));
         }
         let backup = self.backup_create(name, &sd, "before-version-change")?;
+        self.prune_safety_backups(name, 5);
         let label = install(self, &sd, &stype, new)?;
         let mut meta = read_meta(&sd)?;
         meta.mc_version = new.to_string();
