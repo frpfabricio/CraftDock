@@ -232,6 +232,29 @@ export function ServerPanel({
     onSelectTab("logs");
   };
 
+  const doStartSafe = async () => {
+    if (
+      !(await ask(
+        t(
+          'Start "{name}" in safe mode?\nMods and plugins are temporarily disabled to check whether the server starts without them. Everything is restored automatically when the server stops.',
+          { name: meta.name },
+        ),
+      ))
+    )
+      return;
+    const r = await run(
+      () => api.post(U("start"), { safe_mode: true }),
+      t("Server started in safe mode."),
+    );
+    if (!r) return;
+    const st = S.current;
+    st.logs.lines = [];
+    st.logs.next = 0;
+    st.logs.file = "live";
+    await refreshList(true);
+    onSelectTab("logs");
+  };
+
   const doExport = async () => {
     const r = await runExport(
       () => api.post<ExportResult>(U("export"), {}),
@@ -333,10 +356,20 @@ export function ServerPanel({
             {t("Download {label}", { label })}
           </button>
         ) : (
-          <button className="primary" disabled={busy} onClick={doStart}>
-            <Icon name="play" size={16} />
-            {t("Start")}
-          </button>
+          <>
+            <button className="primary" disabled={busy} onClick={doStart}>
+              <Icon name="play" size={16} />
+              {t("Start")}
+            </button>
+            <button
+              disabled={busy}
+              title={t("Start without mods/plugins (safe mode)")}
+              onClick={doStartSafe}
+            >
+              <Icon name="play" size={16} />
+              {t("Safe mode")}
+            </button>
+          </>
         )}
         <button className="icon-btn" title={t("Server settings")} onClick={() => onOpenSettings("general")}>
           <Icon name="gear" size={20} />
@@ -374,6 +407,17 @@ export function ServerPanel({
           ]}
         />
       </div>
+
+      {meta.safe_mode_active ? (
+        <div className="note" style={{ margin: "14px 0 0" }}>
+          <b>{t("Safe mode is active")}</b>
+          <p className="small muted" style={{ margin: "4px 0 0" }}>
+            {t(
+              "This server is running without its mods and plugins. They are restored automatically when the server stops.",
+            )}
+          </p>
+        </div>
+      ) : null}
 
       {meta.orphan_pid ? (
         <div className="note" style={{ margin: "14px 0 0" }}>

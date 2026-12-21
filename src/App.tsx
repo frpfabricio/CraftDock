@@ -22,8 +22,11 @@ import { NewServerModal } from "./NewServerModal";
 import { ImportServerModal } from "./ImportServerModal";
 import { SettingsModal } from "./SettingsModal";
 import { AppSettingsModal } from "./AppSettingsModal";
+import { loadAppearance } from "./appearance";
 import { Dashboard } from "./Dashboard";
 import { EditorModal } from "./EditorModal";
+import { localizeNotice } from "./notices";
+import { TrashModal } from "./TrashModal";
 import logoWhite from "./assets/logo-white.png";
 
 export default function App() {
@@ -59,6 +62,7 @@ function Shell() {
   const [importOpen, setImportOpen] = useState(false);
   const [appSettingsPage, setAppSettingsPage] = useState<string | null>(null);
   const [serverSettingsPage, setServerSettingsPage] = useState<string | null>(null);
+  const [trashOpen, setTrashOpen] = useState(false);
   const [editor, setEditor] = useState<{ server: string; path: string } | null>(null);
   const [closePrompt, setClosePrompt] = useState(false);
   const [notices, setNotices] = useState<string[]>([]);
@@ -90,7 +94,12 @@ function Shell() {
   const meta = metaState && metaState.name === cur ? metaState.meta : null;
   metaRef.current = meta;
   blockReloadRef.current =
-    newOpen || importOpen || appSettingsPage !== null || serverSettingsPage !== null || editor !== null;
+    newOpen ||
+    importOpen ||
+    appSettingsPage !== null ||
+    serverSettingsPage !== null ||
+    trashOpen ||
+    editor !== null;
 
   const listSigRef = useRef("");
   const refreshList = useCallback(
@@ -230,6 +239,7 @@ function Shell() {
     refreshList();
     fetchNotices();
     loadJavaInfo();
+    loadAppearance();
   }, [refreshList, fetchNotices, loadJavaInfo, toast]);
 
   // Load the selected server's metadata. Every load bumps panelGen so tabs refetch.
@@ -327,7 +337,15 @@ function Shell() {
   const deleteServer = useCallback(async (): Promise<boolean> => {
     const name = curRef.current;
     if (!name) return false;
-    if (!(await ask(t('Delete the server "{name}" and its world? Its backups are kept.', { name })))) return false;
+    if (
+      !(await ask(
+        t(
+          'Delete the server "{name}"? It is moved to the Trash and can be restored for 7 days. Its backups are kept.',
+          { name },
+        ),
+      ))
+    )
+      return false;
     try {
       await api.del(`servers/${enc(name)}`);
     } catch (e: any) {
@@ -337,7 +355,7 @@ function Shell() {
     curRef.current = null;
     setCur(null);
     setMetaState(null);
-    setPlaceholder(t("Server deleted."));
+    setPlaceholder(t("Server moved to the Trash."));
     refreshList(true);
     return true;
   }, [ask, toast, refreshList, t]);
@@ -475,6 +493,10 @@ function Shell() {
               {t("Import server")}
             </button>
             <div className="side-foot">
+              <button className="side-trash" title={t("Trash")} onClick={() => setTrashOpen(true)}>
+                <Icon name="trash" size={18} />
+                <span>{t("Trash")}</span>
+              </button>
               <button
                 className="side-settings"
                 title={t("App settings")}
@@ -652,6 +674,16 @@ function Shell() {
         />
       )}
 
+      {trashOpen && (
+        <TrashModal
+          onClose={() => setTrashOpen(false)}
+          onChanged={() => {
+            refreshList(true);
+            reloadPanel();
+          }}
+        />
+      )}
+
       {appSettingsPage !== null && (
         <AppSettingsModal
           key="app-settings"
@@ -674,7 +706,7 @@ function Shell() {
         <div className="notice-stack">
           {notices.map((n, i) => (
             <div className="notice" key={i} role="status">
-              <span>{n}</span>
+              <span>{localizeNotice(n, t)}</span>
               <button
                 className="icon-btn"
                 title={t("Dismiss")}

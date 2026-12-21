@@ -28,7 +28,11 @@ export function ContentTab({
   const st = S.current.content;
   const running = meta.status !== "stopped";
   const modded = isModded(meta.server_type);
-  const srcIds: readonly PanelState["content"]["src"][] = modded ? ["all", "modrinth", "manual"] : SRC_IDS;
+  // Hangar only hosts Paper/Purpur plugins; other server types use Modrinth.
+  const hangarOk = meta.server_type === "paper" || meta.server_type === "purpur";
+  const srcIds: readonly PanelState["content"]["src"][] = hangarOk
+    ? SRC_IDS
+    : ["all", "modrinth", "manual"];
   const U = (p: string) => `servers/${enc(cur)}/${p}`;
 
   const [list, setList] = useState<InstalledPlugin[]>([]);
@@ -58,11 +62,11 @@ export function ContentTab({
   }, []);
 
   useEffect(() => {
-    if (modded && st.src === "hangar") {
+    if (!hangarOk && st.src === "hangar") {
       st.src = "all";
       force();
     }
-  }, [modded]);
+  }, [hangarOk]);
 
   const reload = useCallback(async () => {
     const r = await api.get<{ plugins: InstalledPlugin[] }>(U("plugins"));

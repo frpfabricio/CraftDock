@@ -252,18 +252,16 @@ pub fn delete_pack(
         require_stopped(core, name, "datapacks")?;
     }
     let dir = kind_dir(sd, kind)?;
-    let mut removed = false;
-    for p in [dir.join(&pack), dir.join(format!("{pack}.disabled"))] {
-        if is_symlink(&p) {
-            continue;
-        }
-        if p.is_file() {
-            fs::remove_file(&p)?;
-            removed = true;
-        }
-    }
-    if !removed {
+    let existing: Vec<PathBuf> = [dir.join(&pack), dir.join(format!("{pack}.disabled"))]
+        .into_iter()
+        .filter(|p| p.is_file() && !is_symlink(p))
+        .collect();
+    if existing.is_empty() {
         return Err(ApiError::not_found("Pack not found."));
+    }
+    core.safety_backup(name, sd, "before-pack-change")?;
+    for p in existing {
+        fs::remove_file(&p)?;
     }
     Ok(json!({ "ok": true }))
 }
@@ -302,6 +300,7 @@ pub fn set_resourcepack_config(
     values.insert("resource-pack-sha1".to_string(), json!(sha1));
     values.insert("resource-pack-prompt".to_string(), json!(prompt));
     values.insert("require-resource-pack".to_string(), json!(require));
+    core.safety_backup(name, sd, "before-pack-change")?;
     core.save_props_for_server(name, sd, &values)?;
     Ok(json!({ "ok": true, "config": resourcepack_config(sd) }))
 }
@@ -336,6 +335,7 @@ pub fn upload_pack(
     if is_symlink(&dest) || is_symlink(&off) {
         return Err(ApiError::new("Refusing to operate on a symbolic link."));
     }
+    core.safety_backup(&sname, sd, "before-pack-change")?;
     atomic_write_bytes(&dest, data)?;
     if off.is_file() {
         let _ = fs::remove_file(&off);

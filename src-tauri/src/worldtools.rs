@@ -272,6 +272,17 @@ fn read_level(path: &Path) -> ApiResult<LevelNbt> {
     Ok(LevelNbt { root_name, root })
 }
 
+/// Checks that a world's `level.dat` can be read as valid Minecraft NBT.
+pub fn validate_level_dat(path: &Path) -> ApiResult<()> {
+    let level = read_level(path)?;
+    if data_ref(&level.root).is_none() {
+        return Err(ApiError::new(
+            "Invalid level.dat file (missing world data).",
+        ));
+    }
+    Ok(())
+}
+
 fn write_level(path: &Path, level: &LevelNbt) -> ApiResult<()> {
     let mut raw = Vec::with_capacity(4096);
     raw.push(10u8);
@@ -600,6 +611,7 @@ pub fn set_world_gameplay(
     if gamerules.is_empty() && difficulty.is_none() && hardcore.is_none() {
         return Err(ApiError::new("Nothing to change."));
     }
+    core.safety_backup(name, sd, "before-world-change")?;
     apply_gameplay(&mut level.root, &gamerules, difficulty.as_deref(), hardcore)?;
     write_level(&lvl, &level)?;
     Ok(json!({ "ok": true }))
@@ -626,20 +638,18 @@ pub fn delete_world_dimension(
         "end" => end,
         _ => return Err(ApiError::new("Invalid dimension (use nether or end).")),
     };
-    let mut removed = false;
-    for p in targets {
-        if is_symlink(&p) {
-            continue;
-        }
-        if p.is_dir() {
-            fs::remove_dir_all(&p)?;
-            removed = true;
-        }
-    }
-    if !removed {
+    let existing: Vec<PathBuf> = targets
+        .into_iter()
+        .filter(|p| p.is_dir() && !is_symlink(p))
+        .collect();
+    if existing.is_empty() {
         return Err(ApiError::not_found(
             "This dimension was not found in the world.",
         ));
+    }
+    core.safety_backup(name, sd, "before-world-change")?;
+    for p in existing {
+        fs::remove_dir_all(&p)?;
     }
     Ok(json!({ "ok": true, "removed": true }))
 }
@@ -700,6 +710,7 @@ pub fn world_import_zip(
         let root = find_world_root(&stage).ok_or_else(|| {
             ApiError::new("The ZIP does not contain a Minecraft world (level.dat not found).")
         })?;
+        core.safety_backup(name, sd, "before-world-change")?;
         let target = sd.join(&world_name);
         if root == stage {
             fs::rename(&stage, &target)?;

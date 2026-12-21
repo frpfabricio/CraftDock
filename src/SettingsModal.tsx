@@ -539,7 +539,9 @@ export function SettingsModal({
             <STitle>{t("Danger zone")}</STitle>
             <SRow
               label={t("Delete this server")}
-              desc={t("Permanently deletes the server and its world. Its backups are kept.")}
+              desc={t(
+                "Deletes the server and its world (moved to the Trash for 7 days, where you can restore them). Its backups are kept.",
+              )}
             >
               <button className="danger" disabled={dis} onClick={del}>
                 <Icon name="trash" size={16} />

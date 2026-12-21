@@ -30,7 +30,7 @@ export const settings = {
   "Backups folder": "Pasta de backups",
   "Danger zone": "Zona de perigo",
   "Delete this server": "Excluir este servidor",
-  "Permanently deletes the server and its world. Its backups are kept.": "Exclui permanentemente o servidor e seu mundo. Os backups dele são mantidos.",
+  "Deletes the server and its world (moved to the Trash for 7 days, where you can restore them). Its backups are kept.": "Exclui o servidor e seu mundo (movidos para a Lixeira por 7 dias, onde você pode restaurá-los). Os backups dele são mantidos.",
 
   // version
   "Picked the wrong version? Change it here. CraftDock downloads the matching {label} build and keeps your world.": "Escolheu a versão errada? Altere aqui. O CraftDock baixa a build correspondente do {label} e mantém seu mundo.",
@@ -296,4 +296,17 @@ export const settings = {
   "Empty = random": "Vazio = aleatória",
   "Shown under the server name in the multiplayer list. Use colors with § or & codes, e.g. §aGreen §lBold.": "Mostrada abaixo do nome do servidor na lista multijogador. Use cores com códigos § ou &, ex.: §aVerde §lNegrito.",
   "Preview": "Pré-visualização",
+
+  // appearance (app settings)
+  "Appearance": "Aparência",
+  "Theme saved.": "Tema salvo.",
+  "Interface size saved.": "Tamanho da interface salvo.",
+  "Choose the colors and the size of the interface. Changes apply immediately.": "Escolha as cores e o tamanho da interface. As alterações são aplicadas na hora.",
+  "Theme": "Tema",
+  "System follows the Windows light or dark mode.": "Sistema acompanha o modo claro ou escuro do Windows.",
+  "Light": "Claro",
+  "Dark": "Escuro",
+  "Interface size": "Tamanho da interface",
+  "Zoom the whole app (text, buttons and tables) from 80% to 140%.": "Aumenta ou diminui o app inteiro (textos, botões e tabelas) de 80% a 140%.",
+  "Reset to 100%": "Voltar para 100%",
 } as const;

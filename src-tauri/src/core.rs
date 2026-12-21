@@ -111,8 +111,11 @@ impl Core {
         fs::create_dir_all(&self.paths.backups)?;
         fs::create_dir_all(&self.paths.auto_backups)?;
         fs::create_dir_all(&self.paths.logs)?;
+        fs::create_dir_all(&self.paths.trash)?;
         crate::win::init_job();
         self.recover_interrupted_restore();
+        self.recover_safe_mode();
+        self.trash_purge_expired();
         crate::java::scan_orphans(self);
         self.diag(&format!(
             "CraftDock started. Data folder: {}",

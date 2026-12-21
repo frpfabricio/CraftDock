@@ -242,4 +242,40 @@ export const core = {
   "The End (dimension)": "End (dimensão)",
   "Saving…": "Salvando…",
   "Installing…": "Instalando…",
+
+  // Trash (deleted servers, worlds and backups)
+  "Trash": "Lixeira",
+  "World from server {server}": "Mundo do servidor {server}",
+  "Backup of server {server}": "Backup do servidor {server}",
+  "Restore {kind} \"{name}\" from the trash?": "Restaurar {kind} \"{name}\" da Lixeira?",
+  "Restored \"{name}\".": "Restaurado: \"{name}\".",
+  "Permanently delete {kind} \"{name}\"?\nThis cannot be undone.": "Excluir {kind} \"{name}\" permanentemente?\nIsso não pode ser desfeito.",
+  "Deleted permanently.": "Excluído permanentemente.",
+  "Permanently delete all {n} item(s) in the trash?\nThis cannot be undone.": "Excluir permanentemente todos os {n} item(ns) da Lixeira?\nIsso não pode ser desfeito.",
+  "Trash emptied ({n} item(s)).": "Lixeira esvaziada ({n} item(ns)).",
+  "Deleted servers, worlds and backups stay here for 7 days and can be restored by mistake. After that they are removed automatically.": "Servidores, mundos e backups excluídos ficam aqui por 7 dias e podem ser restaurados se você apagou por engano. Depois desse prazo, são removidos automaticamente.",
+  "Empty trash": "Esvaziar Lixeira",
+  "The trash is empty.": "A Lixeira está vazia.",
+  "Item": "Item",
+  "Deleted on": "Excluído em",
+  "Removed automatically on {date}": "Removido automaticamente em {date}",
+  "Delete forever": "Excluir para sempre",
+  "Delete the server \"{name}\"? It is moved to the Trash and can be restored for 7 days. Its backups are kept.": "Excluir o servidor \"{name}\"? Ele vai para a Lixeira e pode ser restaurado por 7 dias. Os backups dele são mantidos.",
+  "Server moved to the Trash.": "Servidor movido para a Lixeira.",
+
+  // Safe mode
+  "Start \"{name}\" in safe mode?\nMods and plugins are temporarily disabled to check whether the server starts without them. Everything is restored automatically when the server stops.": "Iniciar \"{name}\" no modo de segurança?\nMods e plugins ficam desativados temporariamente para verificar se o servidor inicia sem eles. Tudo é restaurado automaticamente quando o servidor para.",
+  "Server started in safe mode.": "Servidor iniciado no modo de segurança.",
+  "Start without mods/plugins (safe mode)": "Iniciar sem mods/plugins (modo de segurança)",
+  "Safe mode": "Modo de segurança",
+  "Safe mode is active": "Modo de segurança ativo",
+  "This server is running without its mods and plugins. They are restored automatically when the server stops.": "Este servidor está rodando sem os mods e plugins. Eles são restaurados automaticamente quando o servidor parar.",
+
+  // Background notices (low disk, backups, safe mode, RAM)
+  "Low disk space for server \"{name}\": only {mb} MB free. Backups and changes may fail. Free some space on this drive.": "Pouco espaço em disco para o servidor \"{name}\": apenas {mb} MB livres. Backups e alterações podem falhar. Libere espaço neste disco.",
+  "Automatic backup of \"{name}\" created: {file}": "Backup automático de \"{name}\" criado: {file}",
+  "Automatic backup of \"{name}\" failed: {error}": "Backup automático de \"{name}\" falhou: {error}",
+  "Server \"{name}\" stopped unexpectedly in safe mode ({code}). Plugins/mods were restored; automatic crash restart was skipped.": "O servidor \"{name}\" parou inesperadamente no modo de segurança ({code}). Plugins/mods foram restaurados; a reinicialização automática após travamento foi ignorada.",
+  "Could not restore plugins/mods after safe mode on \"{name}\": {error}": "Não foi possível restaurar plugins/mods após o modo de segurança em \"{name}\": {error}",
+  "Server \"{name}\" is using {used} MB of RAM, above the alert limit of {limit} MB.": "O servidor \"{name}\" está usando {used} MB de RAM, acima do limite de alerta de {limit} MB.",
 } as const;

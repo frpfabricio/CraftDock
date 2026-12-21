@@ -422,16 +422,110 @@ impl Core {
         }
     }
 
+    /// Moves a deleted backup to the trash so it can be restored by mistake.
     pub fn backup_delete(&self, name: &str, fname: &str) -> ApiResult<()> {
-        let z = self.paths.backups.join(name).join(safe_zip(fname)?);
-        if !is_symlink(&z) {
-            match fs::remove_file(&z) {
-                Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e.into()),
+        let file = safe_zip(fname)?;
+        let z = self.paths.backups.join(name).join(&file);
+        self.trash_add("backup", name, &file, &z)?;
+        Ok(())
+    }
+
+    /// Creates a safety backup before a risky change. If it fails the change must not run.
+    /// Old safety backups (`before-*`) are pruned to the last 5.
+    pub fn safety_backup(&self, name: &str, sd: &Path, tag: &str) -> ApiResult<Value> {
+        if !sd.is_dir() {
+            return Ok(Value::Null);
+        }
+        let r = self.backup_create(name, sd, tag).map_err(|e| {
+            ApiError::new(format!(
+                "Could not create a safety backup before changing this server, so nothing was changed: {e}"
+            ))
+        })?;
+        self.prune_safety_backups(name, 5);
+        Ok(r)
+    }
+
+    /// Keeps only the newest `keep` safety backups (file names tagged `before-...`).
+    pub fn prune_safety_backups(&self, name: &str, keep: usize) {
+        let bdir = self.paths.backups.join(name);
+        let mut zips: Vec<(f64, PathBuf)> = Vec::new();
+        let Ok(rd) = fs::read_dir(&bdir) else {
+            return;
+        };
+        for e in rd.flatten() {
+            let fname = e.file_name().to_string_lossy().to_string();
+            if !fname.to_lowercase().contains(" before-") {
+                continue;
+            }
+            let Ok(ft) = e.file_type() else { continue };
+            if !ft.is_file() {
+                continue;
+            }
+            if let Ok(md) = e.metadata() {
+                zips.push((mtime_secs(&md), e.path()));
             }
         }
-        Ok(())
+        zips.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        for (_, p) in zips.into_iter().rev().skip(keep) {
+            let _ = fs::remove_file(p);
+        }
+    }
+
+    /// Tests a backup by extracting it into a temporary folder and checking its contents
+    /// (metadata, ZIP integrity and world `level.dat` files). Nothing is restored or changed.
+    pub fn backup_test_restore(&self, name: &str, fname: &str) -> ApiResult<Value> {
+        let file = safe_zip(fname)?;
+        let z = self.paths.backups.join(name).join(&file);
+        if is_symlink(&z) || !z.is_file() {
+            return Err(ApiError::not_found("Backup not found."));
+        }
+        let stage = self
+            .paths
+            .data
+            .join(format!(".test-restore-{}", Uuid::new_v4().simple()));
+        let res = (|| -> ApiResult<Value> {
+            fs::create_dir_all(&stage)?;
+            let base = fs::canonicalize(&stage)?;
+            extract_backup(&z, &stage, &base)?;
+            let txt = fs::read_to_string(base.join("meta.json"))
+                .map_err(|_| ApiError::new("This backup has a corrupted meta.json."))?;
+            let mt = serde_json::from_str::<crate::paths::Meta>(&txt)
+                .map_err(|_| ApiError::new("This backup has a corrupted meta.json."))?;
+            if mt.mc_version.trim().is_empty() || mt.name.trim().is_empty() {
+                return Err(ApiError::new(
+                    "This backup has incomplete server information (meta.json).",
+                ));
+            }
+            let mut worlds = 0usize;
+            let mut world_list: Vec<String> = Vec::new();
+            if let Ok(rd) = fs::read_dir(&base) {
+                for e in rd.flatten() {
+                    let Ok(ft) = e.file_type() else { continue };
+                    if !ft.is_dir() || ft.is_symlink() {
+                        continue;
+                    }
+                    let lvl = e.path().join("level.dat");
+                    if lvl.is_file() && !is_symlink(&lvl) {
+                        crate::worldtools::validate_level_dat(&lvl)?;
+                        worlds += 1;
+                        world_list.push(e.file_name().to_string_lossy().to_string());
+                    }
+                }
+            }
+            Ok(json!({
+                "ok": true,
+                "worlds": worlds,
+                "world_names": world_list,
+                "msg": format!(
+                    "Restore test passed: backup is valid and {} world(s) could be read.",
+                    worlds
+                ),
+            }))
+        })();
+        if stage.exists() {
+            let _ = fs::remove_dir_all(&stage);
+        }
+        res
     }
 
     pub fn backup_restore(&self, name: &str, sd: &Path, fname: &str) -> ApiResult<()> {
@@ -462,6 +556,7 @@ impl Core {
         let res = (|| -> ApiResult<()> {
             extract_backup(&z, &stage, &base)?;
             self.backup_create(name, sd, "before-restore")?; // safety: keep the current state
+            self.prune_safety_backups(name, 5);
             fs::rename(sd, &old_sd)?;
             if let Err(e) = fs::rename(&stage, sd) {
                 if !sd.exists() && old_sd.exists() {

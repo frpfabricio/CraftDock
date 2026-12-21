@@ -70,12 +70,26 @@ fn noun_title(stype: &str) -> &'static str {
     }
 }
 
+/// Tag used for safety backups created before plugin/mod changes.
+fn backup_tag(sdir: &Path) -> &'static str {
+    if is_modded(&server_type_of(sdir)) {
+        "before-mod-change"
+    } else {
+        "before-plugin-change"
+    }
+}
+
 fn is_loader_tag(c: &str) -> bool {
     LOADERS.contains(&c)
         || matches!(
             c,
             "fabric" | "forge" | "neoforge" | "quilt" | "liteloader" | "rift"
         )
+}
+
+/// Hangar only distributes Paper plugins (Paper and Purpur servers).
+pub(crate) fn hangar_allowed(stype: &str) -> bool {
+    matches!(stype, "paper" | "purpur")
 }
 
 fn hangar_rejected() -> ApiError {
@@ -320,10 +334,65 @@ fn sanitize_version_ref(raw: &str) -> ApiResult<String> {
     Ok(s.to_string())
 }
 
-fn modrinth_version(core: &Core, vid: &str) -> ApiResult<(String, PluginInfo)> {
+/// True when a Modrinth version lists `game_versions` that includes the server's `mc`.
+/// If the server has no `mc` (not expected for servers), the field is not checked.
+fn modrinth_mc_ok(v: &Value, mc: &str) -> bool {
+    if mc.is_empty() {
+        return true;
+    }
+    match v.get("game_versions").and_then(|g| g.as_array()) {
+        Some(arr) => arr.iter().filter_map(|x| x.as_str()).any(|g| g == mc),
+        None => false,
+    }
+}
+
+/// True when the Modrinth `loaders` list matches the server type.
+fn modrinth_loader_ok(v: &Value, stype: &str, mc: &str) -> bool {
+    let Some(arr) = v.get("loaders").and_then(|l| l.as_array()) else {
+        return false;
+    };
+    let names: Vec<&str> = arr.iter().filter_map(|x| x.as_str()).collect();
+    if is_modded(stype) {
+        let allowed = mod_loaders(stype, mc);
+        names.iter().any(|n| allowed.contains(n))
+    } else {
+        names.iter().any(|n| LOADERS.contains(n))
+    }
+}
+
+fn modrinth_version_compatible(v: &Value, mc: &str, stype: &str) -> bool {
+    modrinth_mc_ok(v, mc) && modrinth_loader_ok(v, stype, mc)
+}
+
+fn hangar_version_compatible(v: &Value, mc: &str) -> bool {
+    if mc.is_empty() {
+        return true;
+    }
+    match v.get("platformDependencies") {
+        Some(Value::Object(map)) => map
+            .get("PAPER")
+            .and_then(|a| a.as_array())
+            .map(|arr| arr.iter().filter_map(|x| x.as_str()).any(|x| x == mc))
+            .unwrap_or(false),
+        _ => false,
+    }
+}
+
+fn modrinth_version(
+    core: &Core,
+    vid: &str,
+    mc: &str,
+    stype: &str,
+) -> ApiResult<(String, PluginInfo)> {
     let vid = sanitize_version_ref(vid)?;
     let url = format!("https://api.modrinth.com/v2/version/{}", urlencoding(&vid));
     let v = core.http_get_json(&url, 30)?;
+    if !modrinth_version_compatible(&v, mc, stype) {
+        return Err(ApiError::new(format!(
+            "This {} version is not compatible with Minecraft {mc} on this server type.",
+            noun(stype)
+        )));
+    }
     let project_id = v.get("project_id").and_then(|p| p.as_str()).unwrap_or("");
     let project_id = safe_id(project_id)?;
     let info = parse_modrinth_version(&v)?;
@@ -376,7 +445,10 @@ fn modrinth_fetch_versions(core: &Core, pid: &str, mc: &str, stype: &str) -> Api
         enc.finish()
     );
     let vers = core.http_get_json(&url, 30)?;
-    Ok(vers.as_array().cloned().unwrap_or_default())
+    let mut arr = vers.as_array().cloned().unwrap_or_default();
+    // Only keep versions that really support the server's Minecraft version and loader.
+    arr.retain(|v| modrinth_version_compatible(v, mc, stype));
+    Ok(arr)
 }
 
 pub fn modrinth_latest_channel(
@@ -532,10 +604,10 @@ fn parse_hangar_version(v: &Value, slug: &str) -> ApiResult<PluginInfo> {
         .get("downloads")
         .and_then(|d| d.as_object())
         .ok_or_else(|| ApiError::internal("Unexpected response from Hangar."))?;
+    // Only Paper downloads are valid for Paper/Purpur servers.
     let dl = downloads
         .get("PAPER")
-        .or_else(|| downloads.values().next())
-        .ok_or_else(|| ApiError::internal("Unexpected response from Hangar."))?;
+        .ok_or_else(|| ApiError::new("This plugin has no Paper download on Hangar."))?;
     let dl_url = dl
         .get("downloadUrl")
         .and_then(|x| x.as_str())
@@ -598,30 +670,21 @@ fn hangar_versions_url(slug: &str, mc: &str, limit: u32) -> String {
 fn hangar_fetch_list(core: &Core, slug: &str, mc: &str, limit: u32) -> ApiResult<Vec<Value>> {
     let slug = safe_id(slug)?;
     let d = core.http_get_json(&hangar_versions_url(&slug, mc, limit), 30)?;
-    Ok(d.get("result")
+    let mut arr = d
+        .get("result")
         .and_then(|r| r.as_array())
         .cloned()
-        .unwrap_or_default())
+        .unwrap_or_default();
+    arr.retain(|v| hangar_version_compatible(v, mc));
+    Ok(arr)
 }
 
 pub fn hangar_latest(core: &Core, slug: &str, mc: &str) -> ApiResult<PluginInfo> {
     let slug = safe_id(slug)?;
-    let mut enc = UrlEnc::new(String::new());
-    enc.append_pair("platform", "PAPER")
-        .append_pair("limit", "1");
-    if !mc.is_empty() {
-        enc.append_pair("platformVersion", mc);
-    }
-    let url = format!(
-        "https://hangar.papermc.io/api/v1/projects/{}/versions?{}",
-        urlencoding(&slug),
-        enc.finish()
-    );
-    let d = core.http_get_json(&url, 30)?;
-    let results = d.get("result").and_then(|r| r.as_array());
-    let v = match results {
-        Some(arr) if !arr.is_empty() => &arr[0],
-        _ => {
+    let arr = hangar_fetch_list(core, &slug, mc, 25)?;
+    let v = match arr.first() {
+        Some(v) => v,
+        None => {
             return Err(ApiError::new(format!(
                 "No version of this plugin is compatible with Minecraft {mc}."
             )))
@@ -663,7 +726,12 @@ fn hangar_latest_channel(
     parse_hangar_version(v, &slug)
 }
 
-fn hangar_version_info(core: &Core, slug: &str, version_name: &str) -> ApiResult<PluginInfo> {
+fn hangar_version_info(
+    core: &Core,
+    slug: &str,
+    version_name: &str,
+    mc: &str,
+) -> ApiResult<PluginInfo> {
     let slug = safe_id(slug)?;
     let vname = clean_text(version_name, 80);
     if vname.is_empty() {
@@ -676,6 +744,11 @@ fn hangar_version_info(core: &Core, slug: &str, version_name: &str) -> ApiResult
         urlencoding(&vname)
     );
     let d = core.http_get_json(&url, 30)?;
+    if !hangar_version_compatible(&d, mc) {
+        return Err(ApiError::new(format!(
+            "This plugin version is not compatible with Minecraft {mc}."
+        )));
+    }
     parse_hangar_version(&d, &slug)
 }
 
@@ -690,7 +763,7 @@ fn latest_channel(
     match source {
         "modrinth" => modrinth_latest_channel(core, pid, mc, stype, channel),
         "hangar" => {
-            if is_modded(stype) {
+            if !hangar_allowed(stype) {
                 return Err(hangar_rejected());
             }
             hangar_latest_channel(core, pid, mc, channel)
@@ -742,7 +815,7 @@ pub fn list_versions(
             }
         }
     } else if source == "hangar" {
-        if is_modded(stype) {
+        if !hangar_allowed(stype) {
             return Err(hangar_rejected());
         }
         let arr = hangar_fetch_list(core, &pid, mc, 25)?;
@@ -789,7 +862,7 @@ pub fn latest(
     match source {
         "modrinth" => modrinth_latest(core, pid, mc, stype),
         "hangar" => {
-            if is_modded(stype) {
+            if !hangar_allowed(stype) {
                 return Err(hangar_rejected());
             }
             hangar_latest(core, pid, mc)
@@ -914,6 +987,11 @@ pub fn install_plugin(
     extra: Option<&Map<String, Value>>,
     info_override: Option<PluginInfo>,
 ) -> ApiResult<Value> {
+    let sname = sdir
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    core.safety_backup(&sname, sdir, backup_tag(sdir))?;
     let mut visited = HashSet::new();
     install_plugin_inner(core, sdir, source, pid, extra, info_override, &mut visited)
 }
@@ -944,7 +1022,7 @@ fn install_plugin_inner(
             normalize_type(&mt.server_type).unwrap_or_else(|_| "paper".to_string()),
         )
     };
-    if source == "hangar" && is_modded(&stype) {
+    if source == "hangar" && !hangar_allowed(&stype) {
         return Err(hangar_rejected());
     }
     let info = match info_override {
@@ -959,7 +1037,7 @@ fn install_plugin_inner(
             if !explicit_version.is_empty() {
                 let vid = sanitize_version_ref(&explicit_version)?;
                 if source == "modrinth" {
-                    let (vpid, found) = modrinth_version(core, &vid)?;
+                    let (vpid, found) = modrinth_version(core, &vid, &mc_version, &stype)?;
                     if vpid != pid {
                         return Err(ApiError::new(
                             "This version does not belong to the selected project.",
@@ -967,7 +1045,7 @@ fn install_plugin_inner(
                     }
                     found
                 } else {
-                    hangar_version_info(core, &pid, &vid)?
+                    hangar_version_info(core, &pid, &vid, &mc_version)?
                 }
             } else if has_channel {
                 let channel_raw = extra_string(extra, "channel");
@@ -1118,7 +1196,7 @@ fn install_plugin_inner(
         // Modrinth provides one and otherwise picking the latest compatible version.
         for dep in &info.deps {
             let (dep_pid, dep_info) = if let Some(vid) = &dep.version_id {
-                match modrinth_version(core, vid) {
+                match modrinth_version(core, vid, &mc_version, &stype) {
                     Ok((dep_pid, dep_info)) => (dep_pid, Some(dep_info)),
                     Err(e) => {
                         if let Some(dep_pid) = &dep.project_id {
@@ -1382,6 +1460,7 @@ pub fn remove_plugin(core: &Core, sd: &Path, file: &str) -> ApiResult<()> {
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_default();
     let pdir = content_path(sd);
+    core.safety_backup(&sname, sd, backup_tag(sd))?;
     for p in [pdir.join(&f), pdir.join(format!("{f}.disabled"))] {
         if !is_symlink(&p) {
             match fs::remove_file(&p) {
@@ -1472,6 +1551,7 @@ pub fn upload_plugin(core: &Core, sd: &Path, filename: &str, data: &[u8]) -> Api
         }
     }
     trim_backups(sd, &mut backups);
+    core.safety_backup(&sname, sd, backup_tag(sd))?;
     crate::util::atomic_write_bytes(&dest, data)?;
     if !is_symlink(&disabled) {
         let _ = fs::remove_file(&disabled);
@@ -1612,6 +1692,7 @@ pub fn rollback_plugin(
     if is_symlink(&dest) {
         return Err(ApiError::new("Refusing to operate on a symbolic link."));
     }
+    core.safety_backup(&sname, sdir, backup_tag(sdir))?;
     crate::util::atomic_write_bytes(&dest, &data)?;
     for v in [old_base.clone(), format!("{old_base}.disabled")] {
         if v != dest_name {
@@ -1828,7 +1909,7 @@ pub fn preview_dependencies(
     let mc = meta.mc_version.clone();
     let stype = normalize_type(&meta.server_type).unwrap_or_else(|_| "paper".to_string());
     if source == "hangar" {
-        if is_modded(&stype) {
+        if !hangar_allowed(&stype) {
             return Err(hangar_rejected());
         }
         return Ok(json!({ "dependencies": [] }));
@@ -1836,7 +1917,7 @@ pub fn preview_dependencies(
     let root = match version_id.map(|s| s.trim()).filter(|s| !s.is_empty()) {
         Some(vid) => {
             let vid = sanitize_version_ref(vid)?;
-            let (vpid, info) = modrinth_version(core, &vid)?;
+            let (vpid, info) = modrinth_version(core, &vid, &mc, &stype)?;
             if vpid != pid {
                 return Err(ApiError::new(
                     "This version does not belong to the selected project.",
@@ -1855,7 +1936,7 @@ pub fn preview_dependencies(
         let dep = queue[qi].clone();
         qi += 1;
         let (dep_pid, resolved) = if let Some(vid) = &dep.version_id {
-            match modrinth_version(core, vid) {
+            match modrinth_version(core, vid, &mc, &stype) {
                 Ok((dp, inf)) => (dp, Some(inf)),
                 Err(_) => match &dep.project_id {
                     Some(dp) => (dp.clone(), None),

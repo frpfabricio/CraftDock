@@ -867,7 +867,8 @@ pub fn world_delete(
     if is_symlink(&d) || !(d.is_dir() && d.join("level.dat").is_file()) {
         return Err(ApiError::not_found("World not found."));
     }
-    fs::remove_dir_all(&d)?;
+    // Move the world to the trash so it can be restored by mistake.
+    core.trash_add("world", name, &world, &d)?;
     Ok(())
 }
 

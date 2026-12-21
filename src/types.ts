@@ -86,6 +86,7 @@ export interface ServerMeta {
   java_path?: string;
   jvm_flags?: string | null;
   ram_alert_mb?: number;
+  safe_mode_active?: boolean;
 }
 
 export interface JavaMajorInfo {
@@ -122,6 +123,27 @@ export interface AppConfig {
   discord_presence: boolean;
   /** False when this build has no Discord application ID, so the toggle cannot do anything. */
   discord_presence_available: boolean;
+  theme?: "system" | "light" | "dark";
+  ui_scale?: number;
+}
+
+export interface TrashItem {
+  id: string;
+  kind: "server" | "world" | "backup";
+  server: string;
+  name: string;
+  is_dir: boolean;
+  size: number;
+  deleted_at: number;
+  date: string;
+  expires_at: number;
+}
+
+export interface BackupTestResult {
+  ok: boolean;
+  worlds: number;
+  world_names: string[];
+  msg: string;
 }
 
 export interface ServerIcon {

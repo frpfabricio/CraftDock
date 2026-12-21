@@ -1210,6 +1210,8 @@ fn update_plugins_single_latest_call_and_check() {
             "id": "v2",
             "version_number": "2.0",
             "version_type": "release",
+            "game_versions": ["1.21.4"],
+            "loaders": ["paper"],
             "files": [{
                 "url": "https://cdn.example.com/PlugA-2.0.jar",
                 "filename": "PlugA-2.0.jar",
@@ -1425,6 +1427,8 @@ fn modded_servers_use_mods_folder_and_mod_facets() {
             "id": "v1",
             "version_number": "2.0",
             "version_type": "release",
+            "game_versions": ["1.21.4"],
+            "loaders": ["fabric"],
             "files": [{
                 "url": "https://cdn.example.com/Sodium-2.0.jar",
                 "filename": "Sodium-2.0.jar",
@@ -1537,6 +1541,8 @@ fn mod_dependencies_install_recursively() {
             "id": "vroot",
             "version_number": "1.0",
             "version_type": "release",
+            "game_versions": ["1.21.4"],
+            "loaders": ["fabric"],
             "files": [{
                 "url": "https://cdn.example.com/RootMod-1.0.jar",
                 "filename": "RootMod-1.0.jar",
@@ -1564,6 +1570,8 @@ fn mod_dependencies_install_recursively() {
             "id": "vdepa",
             "project_id": "depa",
             "version_number": "1.2",
+            "game_versions": ["1.21.4"],
+            "loaders": ["fabric"],
             "files": [{
                 "url": "https://cdn.example.com/DepA-1.2.jar",
                 "filename": "DepA-1.2.jar",
@@ -1588,6 +1596,8 @@ fn mod_dependencies_install_recursively() {
             "id": "vdepb",
             "version_number": "2.0",
             "version_type": "release",
+            "game_versions": ["1.21.4"],
+            "loaders": ["fabric"],
             "files": [{
                 "url": "https://cdn.example.com/DepB-2.0.jar",
                 "filename": "DepB-2.0.jar",
@@ -1609,6 +1619,8 @@ fn mod_dependencies_install_recursively() {
             "id": "vdepc",
             "version_number": "3.0",
             "version_type": "release",
+            "game_versions": ["1.21.4"],
+            "loaders": ["fabric"],
             "files": [{
                 "url": "https://cdn.example.com/DepC-3.0.jar",
                 "filename": "DepC-3.0.jar",
@@ -3387,6 +3399,8 @@ fn plugins_backup_before_update_rollback_changelog_and_config_folder() {
             "id": "v2",
             "version_number": "2.0",
             "version_type": "release",
+            "game_versions": ["1.21.4"],
+            "loaders": ["paper"],
             "files": [{
                 "url": "https://cdn.example.com/PlugA-2.0.jar",
                 "filename": "PlugA-2.0.jar",
@@ -5414,6 +5428,8 @@ fn plugin_versions_channels_pinning_and_dependency_preview() {
             "id": id,
             "version_number": num,
             "version_type": vt,
+            "game_versions": ["1.21.4"],
+            "loaders": ["paper"],
             "name": num,
             "date_published": "2026-01-01T00:00:00Z",
             "downloads": 10,
@@ -5502,6 +5518,8 @@ fn plugin_versions_channels_pinning_and_dependency_preview() {
             "project_id": "abc",
             "version_number": "2.0-beta",
             "version_type": "beta",
+            "game_versions": ["1.21.4"],
+            "loaders": ["paper"],
             "files": [{
                 "url": "https://cdn.example.com/PlugA-2.0-beta.jar",
                 "filename": "PlugA-2.0-beta.jar",
@@ -5647,10 +5665,13 @@ fn plugin_versions_channels_pinning_and_dependency_preview() {
         "https://hangar.papermc.io/api/v1/projects/LuckPerms/versions?platform=PAPER&limit=25&platformVersion=1.21.4",
         Ok(json!({"result": [
             {"name": "5.4.1-SNAPSHOT", "channel": {"name": "Snapshot"}, "createdAt": "2026-02-01T00:00:00Z",
+             "platformDependencies": {"PAPER": ["1.21.4"]},
              "downloads": {"PAPER": {"downloadUrl": "https://cdn.example.com/lp-snap.jar", "fileInfo": {"name": "lp-snap.jar", "sha256Hash": "aa"}}}},
             {"name": "5.4.0-beta", "channel": {"name": "Beta"}, "createdAt": "2026-01-01T00:00:00Z",
+             "platformDependencies": {"PAPER": ["1.21.4"]},
              "downloads": {"PAPER": {"downloadUrl": "https://cdn.example.com/lp-beta.jar", "fileInfo": {"name": "lp-beta.jar", "sha256Hash": "bb"}}}},
             {"name": "5.4.0", "channel": {"name": "Release"}, "createdAt": "2025-12-01T00:00:00Z",
+             "platformDependencies": {"PAPER": ["1.21.4"]},
              "downloads": {"PAPER": {"downloadUrl": "https://cdn.example.com/LuckPerms-5.4.0.jar", "fileInfo": {"name": "LuckPerms-5.4.0.jar", "sha256Hash": sha256_hex(lp_bytes)}}}}
         ]})),
     );
@@ -5702,6 +5723,7 @@ fn plugin_versions_channels_pinning_and_dependency_preview() {
         Ok(json!({
             "name": "5.4.0",
             "channel": {"name": "Release"},
+            "platformDependencies": {"PAPER": ["1.21.4"]},
             "downloads": {"PAPER": {"downloadUrl": "https://cdn.example.com/LuckPerms-5.4.0.jar", "fileInfo": {"name": "LuckPerms-5.4.0.jar", "sha256Hash": sha256_hex(lp_bytes)}}}
         })),
     );
@@ -5742,6 +5764,8 @@ fn plugin_versions_channels_pinning_and_dependency_preview() {
         "project_id": "rootmod",
         "version_number": "1.0",
         "version_type": "release",
+        "game_versions": ["1.21.4"],
+        "loaders": ["paper"],
         "files": [{
             "url": "https://cdn.example.com/RootMod-1.0.jar",
             "filename": "RootMod-1.0.jar",
@@ -5768,6 +5792,8 @@ fn plugin_versions_channels_pinning_and_dependency_preview() {
             "id": "vdepa",
             "project_id": "depa",
             "version_number": "1.2",
+            "game_versions": ["1.21.4"],
+            "loaders": ["paper"],
             "files": [{
                 "url": "https://cdn.example.com/DepA-1.2.jar",
                 "filename": "DepA-1.2.jar",
@@ -5864,4 +5890,578 @@ fn plugin_versions_channels_pinning_and_dependency_preview() {
         Some(json!({"source": "hangar", "id": "LuckPerms"})),
     );
     assert_eq!(d["dependencies"], json!([]));
+}
+
+#[test]
+fn trash_restore_and_permanent_delete() {
+    let (env, _t) = Env::mock("trash");
+    let core = &env.core;
+    let sd = create_server(core, "TrashSrv", "1.21.4");
+
+    // World deletion goes to trash and can be restored.
+    let world = sd.join("world");
+    fs::create_dir_all(&world).unwrap();
+    fs::write(world.join("level.dat"), test_level_dat(&[], 2, 0)).unwrap();
+    ok(
+        core,
+        "POST",
+        &["servers", "TrashSrv", "worlds", "delete"],
+        &[],
+        Some(json!({"name": "world"})),
+    );
+    assert!(!world.exists());
+    let list = ok(core, "GET", &["trash"], &[], None);
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["kind"], json!("world"));
+    assert_eq!(items[0]["name"], json!("world"));
+    let id = items[0]["id"].as_str().unwrap().to_string();
+    let r = ok(
+        core,
+        "POST",
+        &["trash", "restore"],
+        &[],
+        Some(json!({"id": id})),
+    );
+    assert_eq!(r["ok"], json!(true));
+    assert!(world.join("level.dat").is_file());
+    assert_eq!(ok(core, "GET", &["trash"], &[], None)["items"], json!([]));
+
+    // Backup deletion goes to trash and can be restored.
+    let made = ok(
+        core,
+        "POST",
+        &["servers", "TrashSrv", "backups", "create"],
+        &[],
+        None,
+    );
+    let bfile = made["file"].as_str().unwrap().to_string();
+    let bpath = env.backups().join("TrashSrv").join(&bfile);
+    assert!(bpath.is_file());
+    ok(
+        core,
+        "POST",
+        &["servers", "TrashSrv", "backups", "delete"],
+        &[],
+        Some(json!({"file": bfile})),
+    );
+    assert!(!bpath.exists());
+    let list = ok(core, "GET", &["trash"], &[], None);
+    let id = list["items"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(list["items"][0]["kind"], json!("backup"));
+    ok(
+        core,
+        "POST",
+        &["trash", "restore"],
+        &[],
+        Some(json!({"id": id})),
+    );
+    assert!(bpath.is_file());
+
+    // Server deletion goes to trash and can be restored.
+    ok(core, "DELETE", &["servers", "TrashSrv"], &[], None);
+    assert!(!sd.exists());
+    let list = ok(core, "GET", &["trash"], &[], None);
+    assert_eq!(list["items"][0]["kind"], json!("server"));
+    let id = list["items"][0]["id"].as_str().unwrap().to_string();
+    ok(
+        core,
+        "POST",
+        &["trash", "restore"],
+        &[],
+        Some(json!({"id": id})),
+    );
+    assert!(sd.join("meta.json").is_file());
+    let servers = ok(core, "GET", &["servers"], &[], None);
+    assert_eq!(servers["servers"][0]["name"], json!("TrashSrv"));
+
+    // Permanent delete and empty trash.
+    ok(core, "DELETE", &["servers", "TrashSrv"], &[], None);
+    let list = ok(core, "GET", &["trash"], &[], None);
+    let id = list["items"][0]["id"].as_str().unwrap().to_string();
+    ok(
+        core,
+        "POST",
+        &["trash", "delete"],
+        &[],
+        Some(json!({"id": id})),
+    );
+    assert_eq!(ok(core, "GET", &["trash"], &[], None)["items"], json!([]));
+    create_server(core, "TrashSrv2", "1.21.4");
+    ok(core, "DELETE", &["servers", "TrashSrv2"], &[], None);
+    let r = ok(core, "POST", &["trash", "empty"], &[], None);
+    assert_eq!(r["removed"], json!(1));
+    assert_eq!(ok(core, "GET", &["trash"], &[], None)["items"], json!([]));
+
+    // Expired items (older than 7 days) are purged.
+    let sd = create_server(core, "OldTrash", "1.21.4");
+    ok(core, "DELETE", &["servers", "OldTrash"], &[], None);
+    let item_dir = fs::read_dir(&core.paths.trash)
+        .unwrap()
+        .flatten()
+        .next()
+        .unwrap()
+        .path();
+    let mut meta: Value =
+        serde_json::from_str(&fs::read_to_string(item_dir.join("meta.json")).unwrap()).unwrap();
+    meta["deleted_at"] = json!(crate::util::now_unix() - 8 * 86400);
+    fs::write(item_dir.join("meta.json"), meta.to_string()).unwrap();
+    core.trash_purge_expired();
+    assert_eq!(ok(core, "GET", &["trash"], &[], None)["items"], json!([]));
+    assert!(!sd.exists());
+}
+
+#[test]
+fn backup_test_restore_validates_and_cleans_temp() {
+    let (env, _t) = Env::mock("testrestore");
+    let core = &env.core;
+    let sd = create_server(core, "TestSrv", "1.21.4");
+    let world = sd.join("world");
+    fs::create_dir_all(&world).unwrap();
+    fs::write(world.join("level.dat"), test_level_dat(&[], 2, 0)).unwrap();
+    let made = ok(
+        core,
+        "POST",
+        &["servers", "TestSrv", "backups", "create"],
+        &[],
+        None,
+    );
+    let bfile = made["file"].as_str().unwrap().to_string();
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "TestSrv", "backups", "test"],
+        &[],
+        Some(json!({"file": bfile})),
+    );
+    assert_eq!(r["ok"], json!(true));
+    assert_eq!(r["worlds"], json!(1));
+    assert!(r["msg"].as_str().unwrap().contains("passed"));
+
+    // Invalid world data inside a backup is detected by the restore test.
+    fs::write(world.join("level.dat"), b"not a valid level.dat").unwrap();
+    let made = ok(
+        core,
+        "POST",
+        &["servers", "TestSrv", "backups", "create"],
+        &[],
+        None,
+    );
+    let bad_file = made["file"].as_str().unwrap().to_string();
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "TestSrv", "backups", "test"],
+        &[],
+        Some(json!({"file": bad_file})),
+    );
+    assert!(e.message.contains("level.dat"), "{}", e.message);
+
+    // Temporary test folders are always removed.
+    let leftovers: Vec<String> = fs::read_dir(env.data())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.starts_with(".test-restore-"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+#[test]
+fn safe_mode_moves_and_restores_content() {
+    install_fake_java();
+    let (env, _t) = Env::mock("safemode");
+    let core = &env.core;
+    let sd = create_server(core, "SafeSrv", "1.21.4");
+    fs::write(sd.join("server.jar"), b"fakejar").unwrap();
+    ok(
+        core,
+        "PUT",
+        &["servers", "SafeSrv"],
+        &[],
+        Some(json!({"eula": true, "port": 28579})),
+    );
+    fs::write(sd.join("plugins").join("Foo.jar"), b"plugin").unwrap();
+
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "SafeSrv", "start"],
+        &[],
+        Some(json!({"safe_mode": true})),
+    );
+    assert_eq!(r["safe_mode"], json!(true));
+    let info = ok(core, "GET", &["servers", "SafeSrv"], &[], None);
+    assert_eq!(info["safe_mode_active"], json!(true));
+    assert!(!sd.join("plugins").exists());
+    assert!(sd.join(".safe-mode-plugins").join("Foo.jar").is_file());
+
+    stop_and_wait(core, "SafeSrv");
+    assert!(sd.join("plugins").join("Foo.jar").is_file());
+    assert!(!sd.join(".safe-mode-plugins").exists());
+    let info = ok(core, "GET", &["servers", "SafeSrv"], &[], None);
+    assert_eq!(info["safe_mode_active"], json!(false));
+
+    // A leftover folder from an interrupted safe mode run is recovered on startup.
+    fs::rename(sd.join("plugins"), sd.join(".safe-mode-plugins")).unwrap();
+    let mut meta = read_meta(&sd).unwrap();
+    meta.safe_mode_active = true;
+    crate::paths::write_meta(&sd, &meta).unwrap();
+    core.recover_safe_mode();
+    assert!(sd.join("plugins").join("Foo.jar").is_file());
+    assert!(!sd.join(".safe-mode-plugins").exists());
+    assert!(!read_meta(&sd).unwrap().safe_mode_active);
+}
+
+#[test]
+fn safety_backups_before_changes_and_abort_on_failure() {
+    let (env, _t) = Env::mock("safety");
+    let core = &env.core;
+    let sd = create_server(core, "SafeBackupSrv", "1.21.4");
+    plugins::upload_plugin(core, &sd, "Local.jar", b"local-jar").unwrap();
+
+    // Removing a plugin creates a before-plugin-change safety backup.
+    ok(
+        core,
+        "POST",
+        &["servers", "SafeBackupSrv", "plugins", "remove"],
+        &[],
+        Some(json!({"file": "Local.jar"})),
+    );
+    assert!(!sd.join("plugins").join("Local.jar").exists());
+    let bdir = env.backups().join("SafeBackupSrv");
+    let names: Vec<String> = fs::read_dir(&bdir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
+    assert!(
+        names.iter().any(|n| n.contains("before-plugin-change")),
+        "{names:?}"
+    );
+
+    // Old safety backups are pruned to the last 5; auto backups are not touched.
+    for _ in 0..7 {
+        core.safety_backup("SafeBackupSrv", &sd, "before-plugin-change")
+            .unwrap();
+    }
+    let safety_count = fs::read_dir(&bdir)
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .to_lowercase()
+                .contains(" before-")
+        })
+        .count();
+    assert_eq!(safety_count, 5);
+
+    // If the safety backup cannot be created the change is aborted.
+    plugins::upload_plugin(core, &sd, "Keep.jar", b"keep-jar").unwrap();
+    let _ = fs::remove_dir_all(&bdir);
+    fs::write(&bdir, b"blocked").unwrap();
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "SafeBackupSrv", "plugins", "remove"],
+        &[],
+        Some(json!({"file": "Keep.jar"})),
+    );
+    assert!(e.message.contains("safety backup"), "{}", e.message);
+    assert!(sd.join("plugins").join("Keep.jar").is_file());
+}
+
+#[test]
+fn low_disk_notice_hysteresis() {
+    use crate::monitor::{low_disk_transition, LOW_DISK_BYTES, LOW_DISK_REARM_BYTES};
+    assert_eq!(low_disk_transition(LOW_DISK_BYTES * 2, false), None);
+    assert_eq!(low_disk_transition(LOW_DISK_BYTES - 1, false), Some(true));
+    assert_eq!(low_disk_transition(LOW_DISK_BYTES - 1, true), None);
+    assert_eq!(low_disk_transition(LOW_DISK_REARM_BYTES - 1, true), None);
+    assert_eq!(low_disk_transition(LOW_DISK_REARM_BYTES, true), Some(false));
+    assert_eq!(low_disk_transition(LOW_DISK_REARM_BYTES, false), None);
+}
+
+#[test]
+fn appearance_config_theme_and_ui_scale() {
+    let (env, _t) = Env::mock("theme");
+    let core = &env.core;
+    let cfg = ok(core, "GET", &["config"], &[], None);
+    assert_eq!(cfg["theme"], json!("system"));
+    assert_eq!(cfg["ui_scale"], json!(100));
+    let r = ok(
+        core,
+        "PUT",
+        &["config"],
+        &[],
+        Some(json!({"theme": "dark", "ui_scale": 120})),
+    );
+    assert_eq!(r["theme"], json!("dark"));
+    assert_eq!(r["ui_scale"], json!(120));
+    let cfg = ok(core, "GET", &["config"], &[], None);
+    assert_eq!(cfg["theme"], json!("dark"));
+    assert_eq!(cfg["ui_scale"], json!(120));
+    let e = bad(
+        core,
+        "PUT",
+        &["config"],
+        &[],
+        Some(json!({"theme": "neon"})),
+    );
+    assert!(e.message.contains("Invalid theme"), "{}", e.message);
+}
+
+#[test]
+fn strict_minecraft_version_filtering_and_install_rejection() {
+    let (env, t) = Env::mock("strictver");
+    let core = &env.core;
+    let sd = create_server(core, "StrictSrv", "1.21.4");
+
+    // Modrinth versions list: only the 1.21.4 + paper version is accepted.
+    t.on_json(
+        "https://api.modrinth.com/v2/project/ver/version",
+        Ok(json!([
+            {
+                "id": "v1214",
+                "version_number": "2.0",
+                "version_type": "release",
+                "game_versions": ["1.21.4"],
+                "loaders": ["paper"],
+                "files": [{
+                    "url": "https://cdn.example.com/good-2.0.jar",
+                    "filename": "good-2.0.jar",
+                    "primary": true
+                }],
+                "dependencies": []
+            },
+            {
+                "id": "v1206",
+                "version_number": "1.9",
+                "version_type": "release",
+                "game_versions": ["1.20.6"],
+                "loaders": ["paper"],
+                "files": [{
+                    "url": "https://cdn.example.com/old-1.9.jar",
+                    "filename": "old-1.9.jar",
+                    "primary": true
+                }],
+                "dependencies": []
+            },
+            {
+                "id": "vloader",
+                "version_number": "1.8",
+                "version_type": "release",
+                "game_versions": ["1.21.4"],
+                "loaders": ["fabric"],
+                "files": [{
+                    "url": "https://cdn.example.com/wrongloader-1.8.jar",
+                    "filename": "wrongloader-1.8.jar",
+                    "primary": true
+                }],
+                "dependencies": []
+            }
+        ])),
+    );
+    let vers = ok(
+        core,
+        "GET",
+        &["servers", "StrictSrv", "plugins", "versions"],
+        &[
+            ("source", "modrinth"),
+            ("id", "ver"),
+            ("channel", "release"),
+        ],
+        None,
+    );
+    let items = vers["versions"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{vers}");
+    assert_eq!(items[0]["id"], json!("v1214"));
+
+    // Explicit incompatible version (wrong MC version) is rejected.
+    t.on_json(
+        "https://api.modrinth.com/v2/version/v1206",
+        Ok(json!({
+            "id": "v1206",
+            "project_id": "ver",
+            "version_number": "1.9",
+            "version_type": "release",
+            "game_versions": ["1.20.6"],
+            "loaders": ["paper"],
+            "files": [{
+                "url": "https://cdn.example.com/old-1.9.jar",
+                "filename": "old-1.9.jar",
+                "primary": true
+            }],
+            "dependencies": []
+        })),
+    );
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "StrictSrv", "plugins", "install"],
+        &[],
+        Some(json!({"source": "modrinth", "id": "ver", "version_id": "v1206"})),
+    );
+    assert!(
+        e.message.contains("not compatible with Minecraft 1.21.4"),
+        "{}",
+        e.message
+    );
+    assert!(t.download_calls().is_empty());
+
+    // Latest install picks only the compatible version.
+    t.on_json(
+        "https://api.modrinth.com/v2/project/ver",
+        Ok(json!({"title": "Good Plugin", "icon_url": ""})),
+    );
+    t.on_download("https://cdn.example.com/good-2.0.jar", b"good-jar");
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "StrictSrv", "plugins", "install"],
+        &[],
+        Some(json!({"source": "modrinth", "id": "ver", "title": "Good Plugin"})),
+    );
+    assert_eq!(r["version"], json!("2.0"));
+    assert_eq!(
+        t.download_calls(),
+        vec!["https://cdn.example.com/good-2.0.jar".to_string()]
+    );
+    assert!(sd.join("plugins").join("good-2.0.jar").is_file());
+
+    // Incompatible required dependency is skipped, not downloaded.
+    t.on_json(
+        "https://api.modrinth.com/v2/version/vroot",
+        Ok(json!({
+            "id": "vroot",
+            "project_id": "rootp",
+            "version_number": "1.0",
+            "version_type": "release",
+            "game_versions": ["1.21.4"],
+            "loaders": ["paper"],
+            "files": [{
+                "url": "https://cdn.example.com/root-1.0.jar",
+                "filename": "root-1.0.jar",
+                "primary": true
+            }],
+            "dependencies": [{
+                "project_id": "depbad",
+                "version_id": "vdepbad",
+                "dependency_type": "required"
+            }]
+        })),
+    );
+    t.on_json(
+        "https://api.modrinth.com/v2/version/vdepbad",
+        Ok(json!({
+            "id": "vdepbad",
+            "project_id": "depbad",
+            "version_number": "1.0",
+            "version_type": "release",
+            "game_versions": ["1.20.1"],
+            "loaders": ["paper"],
+            "files": [{
+                "url": "https://cdn.example.com/depbad-1.0.jar",
+                "filename": "depbad-1.0.jar",
+                "primary": true
+            }],
+            "dependencies": []
+        })),
+    );
+    t.on_json(
+        "https://api.modrinth.com/v2/project/depbad/version",
+        Ok(json!([{
+            "id": "vdepbad",
+            "version_number": "1.0",
+            "version_type": "release",
+            "game_versions": ["1.20.1"],
+            "loaders": ["paper"],
+            "files": [{
+                "url": "https://cdn.example.com/depbad-1.0.jar",
+                "filename": "depbad-1.0.jar",
+                "primary": true
+            }],
+            "dependencies": []
+        }])),
+    );
+    t.on_download("https://cdn.example.com/root-1.0.jar", b"root-jar");
+    let r = ok(
+        core,
+        "POST",
+        &["servers", "StrictSrv", "plugins", "install"],
+        &[],
+        Some(json!({
+            "source": "modrinth", "id": "rootp", "version_id": "vroot",
+            "title": "Root Plugin"
+        })),
+    );
+    assert_eq!(r["version"], json!("1.0"));
+    let notes = r["notes"].as_array().unwrap();
+    assert!(
+        notes.iter().any(|n| n.as_str().unwrap().contains("depbad")),
+        "{notes:?}"
+    );
+    assert!(!t.download_calls().iter().any(|u| u.contains("depbad")));
+
+    // Hangar: only versions listing PAPER + the server MC version are accepted.
+    t.on_json(
+        "https://hangar.papermc.io/api/v1/projects/Luck/versions",
+        Ok(json!({"result": [
+            {
+                "name": "2.0",
+                "createdAt": "2026-01-01",
+                "channel": {"name": "Release"},
+                "platformDependencies": {"PAPER": ["1.21.4"]},
+                "downloads": {"PAPER": {
+                    "downloadUrl": "https://hangar.papermc.io/dl/2.0.jar",
+                    "fileInfo": {"name": "Luck-2.0.jar", "sha256Hash": ""}
+                }}
+            },
+            {
+                "name": "1.0",
+                "createdAt": "2025-01-01",
+                "channel": {"name": "Release"},
+                "platformDependencies": {"PAPER": ["1.20.1"]},
+                "downloads": {"PAPER": {
+                    "downloadUrl": "https://hangar.papermc.io/dl/1.0.jar",
+                    "fileInfo": {"name": "Luck-1.0.jar", "sha256Hash": ""}
+                }}
+            }
+        ]})),
+    );
+    let vers = ok(
+        core,
+        "GET",
+        &["servers", "StrictSrv", "plugins", "versions"],
+        &[("source", "hangar"), ("id", "Luck"), ("channel", "release")],
+        None,
+    );
+    let items = vers["versions"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{vers}");
+    assert_eq!(items[0]["id"], json!("2.0"));
+
+    t.on_json(
+        "https://hangar.papermc.io/api/v1/projects/Luck/versions/1.0",
+        Ok(json!({
+            "name": "1.0",
+            "platformDependencies": {"PAPER": ["1.20.1"]},
+            "downloads": {"PAPER": {
+                "downloadUrl": "https://hangar.papermc.io/dl/1.0.jar",
+                "fileInfo": {"name": "Luck-1.0.jar", "sha256Hash": ""}
+            }}
+        })),
+    );
+    let e = bad(
+        core,
+        "POST",
+        &["servers", "StrictSrv", "plugins", "install"],
+        &[],
+        Some(json!({"source": "hangar", "id": "Luck", "version_id": "1.0"})),
+    );
+    assert!(
+        e.message.contains("not compatible with Minecraft 1.21.4"),
+        "{}",
+        e.message
+    );
 }

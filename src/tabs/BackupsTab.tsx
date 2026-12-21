@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../icons";
 import { useI18n } from "../i18n";
-import type { BackupEntry, ServerMeta } from "../types";
+import type { BackupEntry, BackupTestResult, ServerMeta } from "../types";
 import { useAsk, useRun, useToast } from "../ui";
 import { enc, fmtSize } from "../utils";
 
@@ -67,8 +67,12 @@ export function BackupsTab({
   };
 
   const del = async (b: BackupEntry) => {
-    if (await ask(t('Delete the backup "{file}"?', { file: b.file }))) {
-      await run(() => api.post(U("backups/delete"), { file: b.file }));
+    if (
+      await ask(
+        t('Move the backup "{file}" to the Trash?\nIt can be restored for 7 days.', { file: b.file }),
+      )
+    ) {
+      await run(() => api.post(U("backups/delete"), { file: b.file }), t("Backup moved to the Trash."));
       await load();
     }
   };
@@ -77,6 +81,21 @@ export function BackupsTab({
     await run(
       () => api.post<{ msg?: string }>(U("backups/verify"), { file: b.file }),
       (res) => res?.msg || t("Backup is intact."),
+    );
+  };
+
+  const testRestore = async (b: BackupEntry) => {
+    await run(
+      () => api.post<BackupTestResult>(U("backups/test"), { file: b.file }),
+      (res: BackupTestResult) => {
+        const n = res?.worlds ?? 0;
+        const names = res?.world_names?.length ? " (" + res.world_names.join(", ") + ")" : "";
+        return t('Restore test passed: {n} world(s) can be read from "{file}"{names}.', {
+          n,
+          file: b.file,
+          names,
+        });
+      },
     );
   };
 
@@ -153,6 +172,13 @@ export function BackupsTab({
                     onClick={() => verify(b)}
                   >
                     {t("Verify")}
+                  </button>
+                  <button
+                    disabled={busy}
+                    title={t("Checks that this backup can be restored into a temporary folder (the server is not changed)")}
+                    onClick={() => testRestore(b)}
+                  >
+                    {t("Test restore")}
                   </button>
                   <button disabled={running} title={running ? t("Stop the server to restore") : ""} onClick={() => restore(b)}>
                     {t("Restore")}
