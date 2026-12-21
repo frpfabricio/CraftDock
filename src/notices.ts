@@ -1,4 +1,5 @@
 import type { TKey } from "./i18n";
+import type { ActivityItem } from "./types";
 
 type Translate = (key: TKey, vars?: Record<string, string | number>) => string;
 
@@ -65,4 +66,57 @@ export function localizeNotice(raw: string, t: Translate): string {
   }
 
   return raw;
+}
+
+/**
+ * Turns an activity timeline entry into a friendly sentence in the UI language.
+ * Notices reuse the same translations as the background toast notices.
+ */
+export function activityText(item: ActivityItem, t: Translate): string {
+  const name = item.server || "?";
+  const detail = item.detail || "";
+  switch (item.kind) {
+    case "notice":
+      return localizeNotice(item.detail, t);
+    case "server_created":
+      return detail
+        ? t('Server "{name}" created (Minecraft {version}).', { name, version: detail })
+        : t('Server "{name}" created.', { name });
+    case "server_deleted":
+      return t('Server "{name}" deleted (moved to Trash).', { name });
+    case "server_duplicated":
+      return t('Server "{name}" duplicated from "{source}".', { name, source: detail });
+    case "server_started":
+      return t('Server "{name}" started.', { name });
+    case "server_started_safe":
+      return t('Server "{name}" started in safe mode.', { name });
+    case "server_stopped":
+      return t('Server "{name}" stopped.', { name });
+    case "server_restarted":
+      return t('Server "{name}" restarted.', { name });
+    case "server_downloaded":
+      return detail
+        ? t('Server file downloaded for "{name}": {detail}', { name, detail })
+        : t('Server files downloaded for "{name}".', { name });
+    case "version_changed":
+      return t('Server "{name}" changed to Minecraft {version}.', { name, version: detail });
+    case "backup_created":
+      return t('Backup created for "{name}": {file}', { name, file: detail });
+    case "backup_auto":
+      return t('Automatic backup created for "{name}": {file}', { name, file: detail });
+    case "backup_restored":
+      return t('Backup restored on "{name}": {file}', { name, file: detail });
+    case "content_installed":
+      return t('Content installed on "{name}": {title}', { name, title: detail });
+    case "content_updated":
+      return t('{count} content updates installed on "{name}".', { name, count: detail });
+    case "content_removed":
+      return t('Content removed from "{name}": {file}', { name, file: detail });
+    case "trash_restored":
+      return item.server
+        ? t('"{item}" restored from Trash on "{name}".', { item: detail, name })
+        : t('"{item}" restored from Trash.', { item: detail });
+    default:
+      return detail || item.kind;
+  }
 }

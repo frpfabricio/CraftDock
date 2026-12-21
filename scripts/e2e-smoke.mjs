@@ -704,6 +704,19 @@ async function main() {
   eq(await evaluate(`document.querySelector(".side-settings").title`), "App settings", "English bottom-left app settings button");
   check(await evaluate(`document.querySelectorAll(".top button").length === 0`), "header has no settings gear");
 
+  // Server hub (Central do Servidor) is the landing screen with server cards and quick actions.
+  await waitText(".dash-hero", "Server hub", "English server hub heading");
+  await waitFor(`document.querySelectorAll(".dashcard").length === 3`, "server hub cards");
+  check(await evaluate(`Boolean(document.querySelector(".side-bell"))`), "sidebar notifications bell");
+  check(await evaluate(`Boolean(document.querySelector(".mode-switch"))`), "sidebar simple/advanced mode switch");
+
+  // Notifications and activity center opens from the sidebar bell and shows the timeline.
+  await clickSelector(".side-bell", "open notifications and activity center");
+  await waitText(".activity-modal .mh h3", "Notifications and activity", "activity center title");
+  await waitText(".activity-body", "E2E Fabric", "activity timeline lists the created server");
+  await clickSelector('.activity-modal .mh button[title="Close"]', "close notifications and activity center");
+  await waitFor(`!document.querySelector(".mh")`, "activity center to close");
+
   // New server modal: the EULA must start unchecked and creation stays disabled until accepted.
   await clickByText("aside button", "New server", "open new server modal");
   await waitText(".mh h3", "New server", "English new server modal title");
@@ -738,11 +751,22 @@ async function main() {
   await clickByText(".srv", "E2E Import", "select imported server");
   await waitText(".head h3", "E2E Import", "server panel title");
   await waitText(".head .sub", "Paper 1.21.4", "server panel type/version");
-  await waitFor(`document.querySelectorAll(".tabs .tab").length === 9`, "9 server tabs");
+  // Simple mode (default) hides the technical tabs.
+  await waitFor(`document.querySelectorAll(".tabs .tab").length === 7`, "7 server tabs in simple mode");
+  const simpleTabs = await evaluate(`[...document.querySelectorAll(".tabs .tab")].map((e) => e.textContent.trim())`);
+  eq(simpleTabs.join("|"), "Overview|Console|Players|Content|Worlds|Backups|Share", "simple mode tab labels");
+  // The grouped tabs are organised by subject (Server, Content, Protection).
+  const enGroups = await evaluate(`[...document.querySelectorAll(".tabs .tabgroup-label")].map((e) => e.textContent.trim())`);
+  eq(enGroups.join("|"), "Server|Content|Protection", "English tab groups");
+  await clickByText(".mode-switch button", "Advanced", "switch to advanced mode");
+  await waitFor(`document.querySelectorAll(".tabs .tab").length === 10`, "10 server tabs in advanced mode");
   const enTabs = await evaluate(`[...document.querySelectorAll(".tabs .tab")].map((e) => e.textContent.trim())`);
-  eq(enTabs.join("|"), "Content|Players|Files|Worlds|Packs|History|Backups|Console|Share", "English tab labels");
+  eq(enTabs.join("|"), "Overview|Console|Players|Files|Content|Worlds|Packs|Backups|History|Share", "English tab labels");
   await waitText(".head", "Download Paper", "Download Paper button");
 
+  await clickByText(".tabs .tab", "Overview", "open Overview tab");
+  await waitText("#tabbody", "Server checklist", "Overview checklist");
+  await waitText("#tabbody", "Quick actions", "Overview quick actions");
   await clickByText(".tabs .tab", "Worlds", "open Worlds tab");
   await waitText("#tabbody", "world", "Worlds tab lists world");
   await waitText("#tabbody", "To keep a world safe, use the Backups tab.", "English Worlds hint");
@@ -812,6 +836,7 @@ async function main() {
   await evaluate(`(() => { document.querySelector("[data-ram-input]").blur(); return true; })()`);
   await sleep(1100);
   eq((await api("GET", ["java"])).default_ram, 3072, "numeric memory box snaps to 512 MB");
+  await waitFor(`document.querySelector("[data-ram-input]").value === "3072"`, "numeric memory box shows snapped value");
   eq(await evaluate(`document.querySelector("[data-ram-input]").value`), "3072", "numeric memory box shows snapped value");
 
   // Aikar's flags preset saves and clears like a normal flag text.
@@ -865,14 +890,20 @@ async function main() {
   await waitText("aside", "Novo servidor", "Portuguese New server button");
   await waitText(".srv-list", "Paper 1.21.4", "Portuguese server card type/version");
   eq(await evaluate(`document.querySelector(".side-settings").title`), "Configurações do aplicativo", "Portuguese bottom-left app settings button");
+  await waitText(".dash-hero", "Central do Servidor", "Portuguese server hub heading");
 
   await clickByText(".srv", "E2E Import", "select imported server (pt)");
   await waitText(".head h3", "E2E Import", "server panel title (pt)");
-  await waitFor(`document.querySelectorAll(".tabs .tab").length === 9`, "9 server tabs (pt)");
+  // Advanced mode was chosen in the English checks and is remembered across reloads.
+  await waitFor(`document.querySelectorAll(".tabs .tab").length === 10`, "10 server tabs (pt)");
   const ptTabs = await evaluate(`[...document.querySelectorAll(".tabs .tab")].map((e) => e.textContent.trim())`);
-  eq(ptTabs.join("|"), "Conteúdo|Jogadores|Arquivos|Mundos|Pacotes|Histórico|Backups|Console|Compartilhar", "Portuguese tab labels");
+  eq(ptTabs.join("|"), "Visão geral|Console|Jogadores|Arquivos|Conteúdo|Mundos|Pacotes|Backups|Histórico|Compartilhar", "Portuguese tab labels");
+  const ptGroups = await evaluate(`[...document.querySelectorAll(".tabs .tabgroup-label")].map((e) => e.textContent.trim())`);
+  eq(ptGroups.join("|"), "Servidor|Conteúdo|Proteção", "Portuguese tab groups");
   await waitText(".head", "Baixar Paper", "Portuguese Download Paper button");
 
+  await clickByText(".tabs .tab", "Visão geral", "open Overview tab (pt)");
+  await waitText("#tabbody", "Checklist do servidor", "Portuguese Overview checklist");
   await clickByText(".tabs .tab", "Mundos", "open Worlds tab (pt)");
   await waitText("#tabbody", "mundo", "Portuguese Worlds tab text");
   await waitText("#tabbody", "Para manter um mundo seguro, use a aba Backups.", "Portuguese Worlds hint");

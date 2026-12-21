@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Instant;
 
 use parking_lot::ReentrantMutex;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::error::{ApiError, ApiResult};
 use crate::net::Transport;
@@ -52,6 +52,8 @@ pub struct Core {
     pub versions: Mutex<HashMap<String, VersionCache>>,
     /// Messages for the UI (orphan servers, crashes, low disk space, scheduled actions).
     pub notices: Mutex<Vec<String>>,
+    /// Simple activity timeline shown in the notifications/activity center (newest last).
+    pub activity: Mutex<Vec<Value>>,
     /// Monitoring/scheduler state (CPU samples, schedules, crash history).
     pub mon: Mutex<crate::monitor::MonState>,
     /// Last crash diagnosis per server (see `crash.rs`).
@@ -79,6 +81,10 @@ impl Core {
     }
 
     fn from_paths(paths: Paths, transport: Arc<dyn Transport>) -> Arc<Self> {
+        let activity = fs::read_to_string(paths.home.join("activity.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<Vec<Value>>(&t).ok())
+            .unwrap_or_default();
         let core = Arc::new(Core {
             paths,
             transport,
@@ -88,6 +94,7 @@ impl Core {
             auto_locks: LockTable::new(),
             versions: Mutex::new(HashMap::new()),
             notices: Mutex::new(Vec::new()),
+            activity: Mutex::new(activity),
             mon: Mutex::new(crate::monitor::MonState::default()),
             diagnoses: Mutex::new(HashMap::new()),
             app_handle: Mutex::new(None),
@@ -173,6 +180,7 @@ impl Core {
 
     pub fn push_notice(&self, msg: String) {
         self.diag(&format!("NOTICE: {msg}"));
+        self.log_activity("notice", None, &msg);
         let mut n = self.notices.lock().unwrap();
         if n.len() >= 50 {
             n.remove(0);
@@ -184,6 +192,42 @@ impl Core {
     pub fn take_notices(&self) -> Vec<String> {
         let mut n = self.notices.lock().unwrap();
         std::mem::take(&mut *n)
+    }
+
+    /// Appends a timestamped entry to the activity timeline (capped and stored in
+    /// `<home>/activity.json` so the history survives app restarts).
+    pub fn log_activity(&self, kind: &str, server: Option<&str>, detail: &str) {
+        let ts = crate::util::now_unix_f64();
+        let mut items = self.activity.lock().unwrap_or_else(|e| e.into_inner());
+        let id = format!("{:.3}-{}", ts, items.len());
+        items.push(json!({
+            "id": id,
+            "ts": ts,
+            "kind": kind,
+            "server": server.unwrap_or(""),
+            "detail": crate::util::truncate_chars(detail.trim(), 500),
+        }));
+        let overflow = items.len().saturating_sub(200);
+        if overflow > 0 {
+            items.drain(0..overflow);
+        }
+        let _ = fs::create_dir_all(&self.paths.home);
+        let text = serde_json::to_string_pretty(&*items).unwrap_or_else(|_| "[]".to_string());
+        let _ = crate::util::atomic_write_text(&self.paths.home.join("activity.json"), &text);
+    }
+
+    /// Activity entries, newest first.
+    pub fn activity_list(&self) -> Vec<Value> {
+        let items = self.activity.lock().unwrap_or_else(|e| e.into_inner());
+        items.iter().rev().cloned().collect()
+    }
+
+    /// Removes the whole activity history.
+    pub fn activity_clear(&self) {
+        let mut items = self.activity.lock().unwrap_or_else(|e| e.into_inner());
+        items.clear();
+        let _ = fs::create_dir_all(&self.paths.home);
+        let _ = crate::util::atomic_write_text(&self.paths.home.join("activity.json"), "[]");
     }
 
     /// Rolls back a backup restore that was interrupted between the two folder renames.

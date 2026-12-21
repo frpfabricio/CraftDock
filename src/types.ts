@@ -247,12 +247,24 @@ export interface DashboardServer {
   ram: number;
   port: number;
   has_icon: boolean;
+  eula?: boolean;
+  has_jar?: boolean;
+  auto_backup_mins?: number;
+  worlds_count?: number;
   stats: ServerStats;
   last_backup: BackupEntry | null;
   backups_count: number;
   diagnosis: { available: boolean; kind?: string; title?: string };
   auto_restart_crash: boolean;
   scheduled: boolean;
+}
+
+export interface ActivityItem {
+  id?: string;
+  ts: number;
+  kind: string;
+  server: string;
+  detail: string;
 }
 
 export interface DashboardInfo {

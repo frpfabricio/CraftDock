@@ -225,11 +225,18 @@ pub fn dashboard(core: &Core) -> ApiResult<Value> {
             servers.push(json!({
                 "name": name,
                 "status": status,
-                "mc_version": meta.mc_version,
+                "mc_version": &meta.mc_version,
                 "server_type": stype,
                 "label": type_label(&stype),
                 "ram": meta.ram,
                 "port": meta.port,
+                "eula": meta.eula,
+                "has_jar": crate::servertypes::launch_ready(&sd, &stype, &meta.mc_version),
+                "auto_backup_mins": meta.auto_backup_mins,
+                "worlds_count": crate::files::worlds_list(&sd)
+                    .ok()
+                    .and_then(|v| v["worlds"].as_array().map(|a| a.len()))
+                    .unwrap_or(0),
                 "has_icon": crate::customize::has_server_icon(&sd),
                 "stats": stats,
                 "last_backup": last_backup,

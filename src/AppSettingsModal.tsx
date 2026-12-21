@@ -16,6 +16,7 @@ import { Icon } from "./icons";
 import { useI18n, type Lang } from "./i18n";
 import { detectJava, JavaFlagsEditor, JavaPathField, MemorySlider, ramMax, snapRam } from "./JavaMemory";
 import type { AppConfig, JavaInfo } from "./types";
+import type { UiMode } from "./mode";
 import { UpdatesPanel } from "./UpdatesPanel";
 import { Modal, Nav, SRow, STitle, Toggle, useRun, useToast, type NavGroups } from "./ui";
 import { fmtSize } from "./utils";
@@ -23,9 +24,13 @@ import { fmtSize } from "./utils";
 export function AppSettingsModal({
   initialPage,
   onClose,
+  mode,
+  onModeChange,
 }: {
   initialPage: string;
   onClose: () => void;
+  mode?: UiMode;
+  onModeChange?: (mode: UiMode) => void;
 }) {
   const toast = useToast();
   const { t, lang, setLang } = useI18n();
@@ -439,6 +444,29 @@ export function AppSettingsModal({
           <p className="muted small" style={{ margin: "4px 0 0" }}>
             {t("Choose the colors and the size of the interface. Changes apply immediately.")}
           </p>
+          {mode && onModeChange ? (
+            <SRow
+              label={t("Interface mode")}
+              desc={t("Simple hides advanced tabs and options. Advanced shows every tool in CraftDock.")}
+            >
+              <div className="seg">
+                <button
+                  type="button"
+                  className={mode === "simple" ? "on" : ""}
+                  onClick={() => onModeChange("simple")}
+                >
+                  {t("Simple")}
+                </button>
+                <button
+                  type="button"
+                  className={mode === "advanced" ? "on" : ""}
+                  onClick={() => onModeChange("advanced")}
+                >
+                  {t("Advanced")}
+                </button>
+              </div>
+            </SRow>
+          ) : null}
           <SRow label={t("Theme")} desc={t("System follows the Windows light or dark mode.")}>
             <div className="seg">
               {themeChoices.map(([id, lb]) => (
@@ -579,6 +607,9 @@ export function AppSettingsModal({
   return (
     <Modal className="wide settings settings-app" onClose={onClose}>
       <div className="mh">
+        <span className="mh-badge">
+          <Icon name="gear" size={19} />
+        </span>
         <h3>{t("App settings")}</h3>
         <span className="grow" />
         <button className="icon-btn" title={t("Close")} onClick={onClose}>

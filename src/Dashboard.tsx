@@ -2,11 +2,25 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
 import { useI18n } from "./i18n";
-import type { DashboardInfo, DashboardServer, ServerIcon, UpdateCheck } from "./types";
+import { localizeNotice } from "./notices";
+import type { ActivityItem, DashboardInfo, DashboardServer, ServerIcon, UpdateCheck } from "./types";
+import type { TabKey } from "./ServerPanel";
 import { useAsk, useRun, useToast } from "./ui";
-import { enc, fmtDate, fmtSize, fmtUptime } from "./utils";
+import { enc, fmtSize, fmtUptime } from "./utils";
 
-export function Dashboard({ onOpenServer }: { onOpenServer: (name: string) => void }) {
+export function Dashboard({
+  onOpenServer,
+  onOpenActivity,
+  onNewServer,
+  onImportServer,
+  activity = [],
+}: {
+  onOpenServer: (name: string, tab?: TabKey) => void;
+  onOpenActivity?: () => void;
+  onNewServer?: () => void;
+  onImportServer?: () => void;
+  activity?: ActivityItem[];
+}) {
   const toast = useToast();
   const ask = useAsk();
   const { t } = useI18n();
@@ -14,6 +28,7 @@ export function Dashboard({ onOpenServer }: { onOpenServer: (name: string) => vo
   const [data, setData] = useState<DashboardInfo | null>(null);
   const [icons, setIcons] = useState<Record<string, string>>({});
   const [checks, setChecks] = useState<Record<string, UpdateCheck | "loading" | "error">>({});
+  const [starting, setStarting] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const aliveRef = useRef(true);
 
@@ -46,7 +61,7 @@ export function Dashboard({ onOpenServer }: { onOpenServer: (name: string) => vo
     load();
     const timer = window.setInterval(() => {
       if (!document.hidden) load(true);
-    }, 8000);
+    }, 6000);
     return () => {
       aliveRef.current = false;
       window.clearInterval(timer);
@@ -88,6 +103,20 @@ export function Dashboard({ onOpenServer }: { onOpenServer: (name: string) => vo
     }
   };
 
+  const startServer = async (s: DashboardServer) => {
+    setStarting((v) => ({ ...v, [s.name]: true }));
+    try {
+      await api.post(`servers/${enc(s.name)}/start`);
+      toast(t("Server is starting…"));
+      onOpenServer(s.name, "overview");
+      load(true);
+    } catch (e: any) {
+      toast(e.message, true);
+    } finally {
+      if (aliveRef.current) setStarting((v) => ({ ...v, [s.name]: false }));
+    }
+  };
+
   if (loading && !data) {
     return (
       <div className="empty">
@@ -105,39 +134,87 @@ export function Dashboard({ onOpenServer }: { onOpenServer: (name: string) => vo
   }
 
   const totals = data.totals;
+  const recentNotices = activity.filter((a) => a.kind === "notice").slice(0, 3);
+
   return (
     <div className="dashwrap">
-      <div className="row" style={{ marginBottom: 14 }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 style={{ margin: 0 }}>{t("Dashboard")}</h2>
-          <p className="muted small" style={{ margin: "4px 0 0" }}>
-            {t("All your servers at a glance. Updates are only checked when you click the button.")}
-          </p>
+      <div className="dash-hero">
+        <div className="dash-hero-main">
+          <span className="dash-hero-ico">
+            <Icon name="home" size={24} />
+          </span>
+          <div>
+            <h2>{t("Server hub")}</h2>
+            <p className="muted small" style={{ margin: "3px 0 0" }}>
+              {t("Your servers at a glance: start playing, check backups and see what needs attention.")}
+            </p>
+          </div>
         </div>
         <button onClick={() => load()} title={t("Refresh")}>
-          <Icon name="refresh" size={16} />
+          <Icon name="refresh" size={16} className={loading ? "spin" : undefined} />
           {t("Refresh")}
         </button>
       </div>
 
       <div className="dashstats">
         <div className="dashstat">
-          <span className="muted small">{t("Servers")}</span>
-          <b>{totals.servers}</b>
+          <span className="dashstat-ico">
+            <Icon name="cube" size={18} />
+          </span>
+          <div>
+            <span className="muted small">{t("Servers")}</span>
+            <b>{totals.servers}</b>
+          </div>
         </div>
         <div className="dashstat">
-          <span className="muted small">{t("Running")}</span>
-          <b>{totals.running}</b>
+          <span className="dashstat-ico good">
+            <Icon name="play" size={18} />
+          </span>
+          <div>
+            <span className="muted small">{t("Running")}</span>
+            <b>{totals.running}</b>
+          </div>
         </div>
         <div className="dashstat">
-          <span className="muted small">{t("Players online")}</span>
-          <b>{totals.players_online}</b>
+          <span className="dashstat-ico">
+            <Icon name="users" size={18} />
+          </span>
+          <div>
+            <span className="muted small">{t("Players online")}</span>
+            <b>{totals.players_online}</b>
+          </div>
         </div>
         <div className="dashstat">
-          <span className="muted small">{t("Backups")}</span>
-          <b>{totals.backups}</b>
+          <span className="dashstat-ico">
+            <Icon name="download" size={18} />
+          </span>
+          <div>
+            <span className="muted small">{t("Backups")}</span>
+            <b>{totals.backups}</b>
+          </div>
         </div>
       </div>
+
+      {recentNotices.length > 0 && (
+        <div className="dash-notices">
+          <div className="dash-notices-head">
+            <b>
+              <Icon name="bell" size={15} /> {t("Recent notices")}
+            </b>
+            {onOpenActivity ? (
+              <button className="linkbtn" onClick={onOpenActivity}>
+                {t("See all")}
+              </button>
+            ) : null}
+          </div>
+          {recentNotices.map((n) => (
+            <div className="dash-notice" key={n.id || n.ts}>
+              <Icon name="alert" size={14} />
+              <span>{localizeNotice(n.detail, t)}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {data.servers.length ? (
         <div className="dashgrid">
@@ -145,54 +222,162 @@ export function Dashboard({ onOpenServer }: { onOpenServer: (name: string) => vo
             const st = s.stats || ({ running: false } as DashboardServer["stats"]);
             const check = checks[s.name];
             const running = s.status !== "stopped";
+            const ready = s.status === "ready";
+            const canStart = s.has_jar !== false && s.eula !== false;
+            const lastBackup = s.last_backup;
+            const isStarting = !!starting[s.name];
+            const needsPrep = !running && !canStart;
             return (
-              <div className="card dashcard" key={s.name}>
-                <div className="row" style={{ gap: 10 }}>
+              <div
+                className={
+                  "card dashcard" +
+                  (running ? " is-running" : "") +
+                  (s.diagnosis?.available ? " has-problem" : "")
+                }
+                key={s.name}
+              >
+                <div className="dcard-top">
                   <div className="sicon" onClick={() => onOpenServer(s.name)} title={t("Open server")}>
-                    {icons[s.name] ? <img src={icons[s.name]} alt="" /> : <Icon name="cube" size={26} />}
+                    {icons[s.name] ? <img src={icons[s.name]} alt="" /> : <Icon name="cube" size={28} />}
                   </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <b style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {s.name}
-                    </b>
+                  <div className="dcard-title">
+                    <b>{s.name}</b>
                     <span className="muted small">
                       {s.label} {s.mc_version}
                     </span>
                   </div>
-                  <span className={"pill " + (s.status === "ready" ? "good" : running ? "warn" : "")}>
+                  <span className={"pill " + (ready ? "good" : running ? "warn" : "")}>
                     <span className={"dot " + s.status} />
-                    {s.status === "ready" ? t("Running") : running ? t("Starting…") : t("Stopped")}
+                    {ready ? t("Running") : running ? t("Starting…") : t("Stopped")}
                   </span>
                 </div>
 
-                <div className="dashmeta small muted">
-                  {running && st.pid ? (
-                    <span>
-                      {t("Players: {n}", { n: st.players ?? 0 })} · CPU {st.cpu != null ? Math.round(st.cpu) + "%" : "—"}
-                      {s.ram ? ` · ${s.ram} MB` : ""}
-                      {st.uptime ? " · " + fmtUptime(st.uptime) : ""}
+                <div className="dcard-facts">
+                  <div className="dcard-fact">
+                    <span className="df-ico">
+                      <Icon name="users" size={17} />
                     </span>
+                    <div>
+                      <span className="muted small">{t("Players online")}</span>
+                      <b>{running ? st.players ?? 0 : 0}</b>
+                      {ready && st.uptime ? (
+                        <span className="muted small">
+                          {st.cpu != null ? `CPU ${Math.round(st.cpu)}% · ` : ""}
+                          {fmtUptime(st.uptime)}
+                        </span>
+                      ) : (
+                        <span className="muted small">{t("Port {port}", { port: s.port })}</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="dcard-fact">
+                    <span className="df-ico">
+                      <Icon name="download" size={17} />
+                    </span>
+                    <div>
+                      <span className="muted small">{t("Last backup")}</span>
+                      {lastBackup ? (
+                        <>
+                          <b className="dcard-file" title={lastBackup.file}>
+                            {lastBackup.file}
+                          </b>
+                          <span className="muted small">
+                            {lastBackup.date} · {fmtSize(lastBackup.size)}
+                          </span>
+                        </>
+                      ) : (
+                        <b className="muted small" style={{ fontWeight: 500 }}>
+                          {t("No backups yet.")}
+                        </b>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {s.diagnosis?.available ? (
+                  <div className="dcard-note warn">
+                    <Icon name="alert" size={16} />
+                    <div>
+                      <b>{s.diagnosis.title || t("Problem found")}</b>
+                      <span>{t("Open the server to see what happened and how to fix it.")}</span>
+                    </div>
+                    <button onClick={() => onOpenServer(s.name)}>{t("See problems")}</button>
+                  </div>
+                ) : needsPrep ? (
+                  <div className="dcard-note warn">
+                    <Icon name="shield" size={16} />
+                    <div>
+                      <b>{t("Almost ready")}</b>
+                      <span>
+                        {s.has_jar === false
+                          ? t("The server files still need to be downloaded.")
+                          : t("Accept the Mojang EULA to start this server.")}
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
+
+                {check && check !== "loading" && check !== "error" ? (
+                  <div className={"dcard-note" + (check.update_available ? " accent" : "")}>
+                    <Icon name={check.update_available ? "download" : "check"} size={16} />
+                    <div>
+                      <b>
+                        {check.update_available
+                          ? t("Update available: {version}", { version: check.latest })
+                          : t("Up to date")}
+                      </b>
+                      <span>{check.note}</span>
+                    </div>
+                    {check.update_available && check.installed ? (
+                      <button
+                        className="primary"
+                        disabled={busy || running}
+                        title={running ? t("Stop the server before updating.") : undefined}
+                        onClick={() => installUpdate(s)}
+                      >
+                        {t("Update to {version}", { version: check.latest })}
+                      </button>
+                    ) : check.update_available && !check.installed ? (
+                      <button onClick={() => onOpenServer(s.name)}>{t("Open")}</button>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <div className="dcard-actions">
+                  {running ? (
+                    ready ? (
+                      <button
+                        className="primary dcard-play"
+                        onClick={() => onOpenServer(s.name, "share")}
+                        title={t("See the address and port to invite friends.")}
+                      >
+                        <Icon name="play" size={18} />
+                        {t("Play")}
+                      </button>
+                    ) : (
+                      <button className="primary dcard-play" disabled>
+                        <Icon name="refresh" size={18} className="spin" />
+                        {t("Starting…")}
+                      </button>
+                    )
+                  ) : needsPrep ? (
+                    <button className="primary dcard-play" onClick={() => onOpenServer(s.name)}>
+                      <Icon name="sliders" size={18} />
+                      {t("Prepare server")}
+                    </button>
                   ) : (
-                    <span>{t("{ram} MB allocated · port {port}", { ram: s.ram, port: s.port })}</span>
+                    <button
+                      className="primary dcard-play"
+                      disabled={isStarting || busy}
+                      onClick={() => startServer(s)}
+                    >
+                      <Icon name={isStarting ? "refresh" : "play"} size={18} className={isStarting ? "spin" : undefined} />
+                      {isStarting ? t("Starting…") : t("Start")}
+                    </button>
                   )}
-                  <span>
-                    {s.last_backup
-                      ? t("Last backup: {file} ({size})", {
-                          file: s.last_backup.file,
-                          size: fmtSize(s.last_backup.size),
-                        })
-                      : t("No backups yet.")}
-                  </span>
-                  {s.diagnosis?.available && s.diagnosis.title ? (
-                    <span className="dashdiag">
-                      <Icon name="cpu" size={13} /> {s.diagnosis.title}
-                    </span>
-                  ) : null}
-                </div>
-
-                <div className="row" style={{ gap: 8, marginTop: "auto" }}>
-                  <button className="primary" onClick={() => onOpenServer(s.name)}>
-                    {t("Open server")}
+                  <button onClick={() => onOpenServer(s.name)}>
+                    <Icon name="external" size={15} />
+                    {t("Open")}
                   </button>
                   <button
                     disabled={check === "loading"}
@@ -200,39 +385,33 @@ export function Dashboard({ onOpenServer }: { onOpenServer: (name: string) => vo
                     onClick={() => checkUpdates(s.name)}
                   >
                     <Icon name="refresh" size={15} className={check === "loading" ? "spin" : undefined} />
-                    {t("Check for updates")}
+                    {check === "loading" ? t("Checking…") : t("Updates")}
                   </button>
                 </div>
-
-                {check && check !== "loading" && check !== "error" ? (
-                  <div className="note" style={{ margin: "10px 0 0" }}>
-                    <span className="small">{check.note}</span>
-                    {check.update_available && !check.installed ? (
-                      <span className="small muted"> {t("Use the Download button in the server panel.")}</span>
-                    ) : null}
-                    {check.update_available && check.installed ? (
-                      <div className="row" style={{ marginTop: 8 }}>
-                        <button
-                          className="primary"
-                          disabled={busy || running}
-                          title={running ? t("Stop the server before updating.") : undefined}
-                          onClick={() => installUpdate(s)}
-                        >
-                          <Icon name="download" size={15} />
-                          {t("Update to {version}", { version: check.latest })}
-                        </button>
-                        {running ? <span className="small muted">{t("Stop the server before updating.")}</span> : null}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
               </div>
             );
           })}
         </div>
       ) : (
         <div className="empty">
-          <p className="muted">{t("No servers yet. Create your first server from the left panel.")}</p>
+          <div className="empty-icon">
+            <Icon name="cube" size={30} />
+          </div>
+          <p className="muted">{t("No servers yet. Create your first server to get started.")}</p>
+          <div className="row" style={{ gap: 10 }}>
+            {onNewServer ? (
+              <button className="primary" onClick={onNewServer}>
+                <Icon name="plus" size={16} />
+                {t("New server")}
+              </button>
+            ) : null}
+            {onImportServer ? (
+              <button onClick={onImportServer}>
+                <Icon name="upload" size={16} />
+                {t("Import server")}
+              </button>
+            ) : null}
+          </div>
         </div>
       )}
     </div>

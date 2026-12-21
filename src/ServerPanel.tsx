@@ -17,19 +17,57 @@ import { ConsoleTab } from "./tabs/ConsoleTab";
 import { ShareTab } from "./tabs/ShareTab";
 import { PacksTab } from "./tabs/PacksTab";
 import { HistoryTab } from "./tabs/HistoryTab";
+import { OverviewTab } from "./tabs/OverviewTab";
 
-export type TabKey = "content" | "players" | "files" | "worlds" | "packs" | "history" | "backups" | "logs" | "share";
+export type TabKey =
+  | "overview"
+  | "content"
+  | "players"
+  | "files"
+  | "worlds"
+  | "packs"
+  | "history"
+  | "backups"
+  | "logs"
+  | "share";
 
-const TABS: [TabKey, string, IconName][] = [
-  ["content", "Content", "box"],
-  ["players", "Players", "cube"],
-  ["files", "Files", "folder"],
-  ["worlds", "Worlds", "globe"],
-  ["packs", "Packs", "package"],
-  ["history", "History", "chart"],
-  ["backups", "Backups", "download"],
-  ["logs", "Console", "file"],
-  ["share", "Share", "external"],
+interface TabDef {
+  key: TabKey;
+  label: string;
+  icon: IconName;
+  /** Hidden in simple mode to keep the interface friendly for beginners. */
+  technical?: boolean;
+}
+
+const TAB_GROUPS: { id: string; label: string; tabs: TabDef[] }[] = [
+  {
+    id: "server",
+    label: "Server",
+    tabs: [
+      { key: "overview", label: "Overview", icon: "home" },
+      { key: "logs", label: "Console", icon: "file" },
+      { key: "players", label: "Players", icon: "cube" },
+      { key: "files", label: "Files", icon: "folder", technical: true },
+    ],
+  },
+  {
+    id: "content",
+    label: "Content",
+    tabs: [
+      { key: "content", label: "Content", icon: "box" },
+      { key: "worlds", label: "Worlds", icon: "globe" },
+      { key: "packs", label: "Packs", icon: "package", technical: true },
+    ],
+  },
+  {
+    id: "protection",
+    label: "Protection",
+    tabs: [
+      { key: "backups", label: "Backups", icon: "download" },
+      { key: "history", label: "History", icon: "chart", technical: true },
+      { key: "share", label: "Share", icon: "external" },
+    ],
+  },
 ];
 
 interface Props {
@@ -38,10 +76,13 @@ interface Props {
   tab: TabKey;
   panelGen: number;
   S: { current: PanelState };
+  simple: boolean;
+  javaReady: boolean;
   onSelectTab: (k: TabKey) => void;
   onReload: () => void;
   refreshList: (silent?: boolean) => Promise<ServerListEntry[]>;
   onOpenSettings: (page: string) => void;
+  onOpenAppSettings: (page: string) => void;
   onDeleteServer: () => Promise<boolean>;
   onEdit: (server: string, path: string) => void;
   onOpenServer: (name: string) => void;
@@ -53,10 +94,13 @@ export function ServerPanel({
   tab,
   panelGen,
   S,
+  simple,
+  javaReady,
   onSelectTab,
   onReload,
   refreshList,
   onOpenSettings,
+  onOpenAppSettings,
   onDeleteServer,
   onEdit,
   onOpenServer,
@@ -83,6 +127,13 @@ export function ServerPanel({
   const [dupContent, setDupContent] = useState(true);
   const [dupWorlds, setDupWorlds] = useState(true);
   const [dupBusy, setDupBusy] = useState(false);
+
+  // Switching to simple mode while on a technical tab falls back to the overview.
+  useEffect(() => {
+    if (simple && (tab === "files" || tab === "packs" || tab === "history")) {
+      onSelectTab("overview");
+    }
+  }, [simple, tab, onSelectTab]);
 
   useEffect(() => {
     let alive = true;
@@ -361,14 +412,16 @@ export function ServerPanel({
               <Icon name="play" size={16} />
               {t("Start")}
             </button>
-            <button
-              disabled={busy}
-              title={t("Start without mods/plugins (safe mode)")}
-              onClick={doStartSafe}
-            >
-              <Icon name="play" size={16} />
-              {t("Safe mode")}
-            </button>
+            {!simple && (
+              <button
+                disabled={busy}
+                title={t("Start without mods/plugins (safe mode)")}
+                onClick={doStartSafe}
+              >
+                <Icon name="play" size={16} />
+                {t("Safe mode")}
+              </button>
+            )}
           </>
         )}
         <button className="icon-btn" title={t("Server settings")} onClick={() => onOpenSettings("general")}>
@@ -386,15 +439,19 @@ export function ServerPanel({
               disabled: checkingUpd,
               onClick: checkUpdates,
             },
-            { label: t("Open server folder"), icon: "folder", onClick: () => openFolder("server") },
-            { label: t("Export server (.zip)"), icon: "download", onClick: doExport },
-            {
-              label: t("Duplicate server (copy settings)"),
-              icon: "copy",
-              disabled: running || busy || dupBusy,
-              onClick: openDuplicate,
-            },
-            { label: t("Open backups folder"), icon: "download", onClick: () => openFolder("backups") },
+            ...(simple
+              ? []
+              : [
+                  { label: t("Open server folder"), icon: "folder" as IconName, onClick: () => openFolder("server") },
+                  { label: t("Export server (.zip)"), icon: "download" as IconName, onClick: doExport },
+                  {
+                    label: t("Duplicate server (copy settings)"),
+                    icon: "copy" as IconName,
+                    disabled: running || busy || dupBusy,
+                    onClick: openDuplicate,
+                  },
+                  { label: t("Open backups folder"), icon: "download" as IconName, onClick: () => openFolder("backups") },
+                ]),
             {
               label: t("Delete server"),
               icon: "trash",
@@ -517,15 +574,44 @@ export function ServerPanel({
       )}
 
       <div className="tabs">
-        {TABS.map(([k, l, ic]) => (
-          <div key={k} className={"tab" + (tab === k ? " on" : "")} onClick={() => onSelectTab(k)}>
-            <Icon name={ic} size={16} />
-            {t(l as any)}
-          </div>
-        ))}
+        {TAB_GROUPS.map((group) => {
+          const visible = group.tabs.filter((tb) => !(simple && tb.technical));
+          if (!visible.length) return null;
+          return (
+            <div className="tabgroup" key={group.id}>
+              <span className="tabgroup-label">{t(group.label as any)}</span>
+              <div className="tabgroup-items">
+                {visible.map((tb) => (
+                  <div
+                    key={tb.key}
+                    className={"tab" + (tab === tb.key ? " on" : "")}
+                    onClick={() => onSelectTab(tb.key)}
+                  >
+                    <Icon name={tb.icon} size={16} />
+                    {t(tb.label as any)}
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       <div id="tabbody" className="tabbody">
+        {tab === "overview" && (
+          <OverviewTab
+            key={`overview:${panelGen}`}
+            cur={cur}
+            meta={meta}
+            stats={stats}
+            simple={simple}
+            javaReady={javaReady}
+            onSelectTab={onSelectTab}
+            onReload={onReload}
+            onOpenSettings={onOpenSettings}
+            onOpenAppSettings={onOpenAppSettings}
+          />
+        )}
         {tab === "content" &&
           (S.current.cview === "browse" ? (
             <BrowseView

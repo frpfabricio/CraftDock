@@ -1055,6 +1055,9 @@ export function SettingsModal({
   return (
     <Modal className="wide settings settings-server" onClose={onClose}>
       <div className="mh">
+        <span className="mh-badge">
+          <Icon name="sliders" size={19} />
+        </span>
         <h3>{t("Server settings")}</h3>
         <span className="muted grow">{cur}</span>
         <button className="icon-btn" title={t("Close")} onClick={onClose}>
