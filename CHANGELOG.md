@@ -5,6 +5,14 @@ All notable changes to CraftDock are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-21
+
+### Added
+
+- A Server Hub with server status, player and backup summaries, recent notices, update availability and guided start/setup actions.
+- A server overview with quick actions and a six-step setup checklist, plus server tabs grouped by topic.
+- Simple and advanced interface modes, rounded card-based settings navigation, and a persistent activity center with a 200-entry history.
+
 ## [1.4.0] - 2026-12-21
 
 ### Added

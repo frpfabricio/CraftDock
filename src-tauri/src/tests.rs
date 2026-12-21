@@ -3135,6 +3135,60 @@ fn server_meta_automation_ports_and_stats() {
 }
 
 #[test]
+fn activity_center_records_notices_and_server_actions() {
+    let (env, _t) = Env::mock("activity");
+    let core = &env.core;
+    create_server(core, "ActSrv", "1.21.4");
+
+    let created = ok(core, "GET", &["activity"], &[], None);
+    let items = created["items"].as_array().unwrap();
+    assert!(items.iter().any(|i| i["kind"] == json!("server_created")
+        && i["server"] == json!("ActSrv")
+        && i["detail"] == json!("1.21.4")));
+
+    // Manual backups are recorded in the timeline.
+    ok(
+        core,
+        "POST",
+        &["servers", "ActSrv", "backups", "create"],
+        &[],
+        None,
+    );
+    let backups = ok(core, "GET", &["activity"], &[], None);
+    assert!(backups["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|i| i["kind"] == json!("backup_created") && i["server"] == json!("ActSrv")));
+
+    // Notices go to the bell history while the toast queue still drains on read.
+    core.push_notice("Scheduled restart done.".to_string());
+    let list = ok(core, "GET", &["activity"], &[], None);
+    assert!(list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|i| i["kind"] == json!("notice") && i["detail"] == json!("Scheduled restart done.")));
+    let _ = ok(core, "GET", &["notices"], &[], None);
+
+    // Newest first, and clearing empties the history.
+    let first_ts = list["items"][0]["ts"].as_f64().unwrap();
+    let last_ts = list["items"].as_array().unwrap().last().unwrap()["ts"]
+        .as_f64()
+        .unwrap();
+    assert!(first_ts >= last_ts);
+    ok(core, "DELETE", &["activity"], &[], None);
+    let empty = ok(core, "GET", &["activity"], &[], None);
+    assert_eq!(empty["items"].as_array().unwrap().len(), 0);
+
+    // History is persisted to disk so killing/restarting CraftDock keeps it.
+    create_server(core, "ActSrv2", "1.21.4");
+    let saved = fs::read_to_string(core.paths.home.join("activity.json")).unwrap();
+    assert!(saved.contains("server_created"));
+    assert!(saved.contains("ActSrv2"));
+}
+
+#[test]
 fn players_ops_ipban_history_and_bulk_whitelist() {
     let (env, _t) = Env::mock("playersx");
     let core = &env.core;

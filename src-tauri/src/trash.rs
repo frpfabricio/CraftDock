@@ -249,6 +249,12 @@ impl Core {
             "Restored {} \"{}\" from trash",
             meta.kind, meta.name
         ));
+        let log_server = if meta.kind == "server" {
+            meta.name.as_str()
+        } else {
+            meta.server.as_str()
+        };
+        self.log_activity("trash_restored", Some(log_server), &meta.name);
         Ok(json!({
             "ok": true,
             "kind": meta.kind,

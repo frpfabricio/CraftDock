@@ -95,6 +95,15 @@ impl Core {
         if seg.len() == 1 && seg[0] == "notices" && method == "GET" {
             return Ok(json!({ "notices": self.take_notices() }));
         }
+        if seg.len() == 1 && seg[0] == "activity" {
+            if method == "GET" {
+                return Ok(json!({ "items": self.activity_list() }));
+            }
+            if method == "DELETE" {
+                self.activity_clear();
+                return Ok(json!({ "ok": true }));
+            }
+        }
         if seg.len() == 1 && seg[0] == "java" {
             if method == "GET" {
                 return Ok(java::java_info(self));
@@ -335,7 +344,9 @@ impl Core {
                     Some(Value::Null) | None => "paper".to_string(),
                     Some(_) => return Err(ApiError::new("Invalid server type.")),
                 };
-                return self.create_server(&name, &mc, &server_type);
+                let res = self.create_server(&name, &mc, &server_type)?;
+                self.log_activity("server_created", Some(&name), &mc);
+                return Ok(res);
             }
             return Err(ApiError::not_found("Route not found."));
         }
@@ -347,7 +358,11 @@ impl Core {
         if seg.len() == 2 {
             match method {
                 "GET" => return self.server_info(&name),
-                "DELETE" => return self.delete_server(&name),
+                "DELETE" => {
+                    let res = self.delete_server(&name)?;
+                    self.log_activity("server_deleted", Some(&name), "");
+                    return Ok(res);
+                }
                 "PUT" => return self.update_server(&name, body_ref),
                 _ => return Err(ApiError::not_found("Route not found.")),
             }
@@ -362,9 +377,16 @@ impl Core {
                     Some(Value::Null) | None => String::new(),
                     Some(other) => other.to_string(),
                 };
-                return self.change_version(&name, &new);
+                let res = self.change_version(&name, &new)?;
+                self.log_activity("version_changed", Some(&name), &new);
+                return Ok(res);
             }
-            ("duplicate", "POST") => return self.duplicate_server(&name, body_ref),
+            ("duplicate", "POST") => {
+                let res = self.duplicate_server(&name, body_ref)?;
+                let new_name = res["name"].as_str().unwrap_or("").to_string();
+                self.log_activity("server_duplicated", Some(&new_name), &name);
+                return Ok(res);
+            }
             ("history", "GET") => {
                 let range = qs_get(qs, "range", "day");
                 return history::server_history(self, &name, range);
@@ -381,7 +403,12 @@ impl Core {
                 self.save_props_for_server(&name, &sd, body_ref)?;
                 return Ok(json!({ "ok": true }));
             }
-            ("paper", "POST") => return self.paper_download(&name),
+            ("paper", "POST") => {
+                let res = self.paper_download(&name)?;
+                let msg = res["msg"].as_str().unwrap_or("").to_string();
+                self.log_activity("server_downloaded", Some(&name), &msg);
+                return Ok(res);
+            }
             ("export", "POST") => return import::export(self, &name, body_ref.get("dest")),
             ("start", "POST") => {
                 let safe_mode = body_ref
@@ -389,14 +416,25 @@ impl Core {
                     .map(crate::core::value_truthy)
                     .unwrap_or(false);
                 self.start_server_with_mode(&name, safe_mode)?;
+                self.log_activity(
+                    if safe_mode {
+                        "server_started_safe"
+                    } else {
+                        "server_started"
+                    },
+                    Some(&name),
+                    "",
+                );
                 return Ok(json!({ "ok": true, "safe_mode": safe_mode }));
             }
             ("stop", "POST") => {
                 self.stop_server(&name)?;
+                self.log_activity("server_stopped", Some(&name), "");
                 return Ok(json!({ "ok": true }));
             }
             ("restart", "POST") => {
                 self.restart_server(&name)?;
+                self.log_activity("server_restarted", Some(&name), "");
                 return Ok(json!({ "ok": true }));
             }
             ("orphan-stop", "POST") => {
@@ -711,7 +749,13 @@ impl Core {
                     Some(Value::String(s)) => safe_id(s)?,
                     _ => return Err(ApiError::new("Invalid project ID.")),
                 };
-                return install_plugin(self, &sd, source, &pid, Some(body_ref), None);
+                let res = install_plugin(self, &sd, source, &pid, Some(body_ref), None)?;
+                let title = res["title"]
+                    .as_str()
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| pid.clone());
+                self.log_activity("content_installed", Some(&name), &title);
+                return Ok(res);
             }
             ("plugins", "POST") if sub == "update" => {
                 let files_filter: Option<HashSet<String>> = match body_ref.get("files") {
@@ -731,6 +775,13 @@ impl Core {
                     Some(_) => return Err(ApiError::new("Invalid file list.")),
                 };
                 let results = update_plugins(self, &sd, files_filter)?;
+                let updated = results
+                    .iter()
+                    .filter(|r| r["status"].as_str() == Some("updated"))
+                    .count();
+                if updated > 0 {
+                    self.log_activity("content_updated", Some(&name), &updated.to_string());
+                }
                 return Ok(json!({ "results": results }));
             }
             ("plugins", "POST") if sub == "check" => {
@@ -751,6 +802,7 @@ impl Core {
                     _ => return Err(ApiError::new("Invalid file name.")),
                 };
                 remove_plugin(self, &sd, file)?;
+                self.log_activity("content_removed", Some(&name), file);
                 return Ok(json!({ "ok": true }));
             }
             ("plugins", "GET") if sub == "rollbacks" => {

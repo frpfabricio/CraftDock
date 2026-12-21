@@ -368,17 +368,26 @@ export function Nav({
 }) {
   return (
     <nav className="mnav">
-      {groups.flatMap(([g, items]) => [
-        <div className="grp" key={"grp:" + g}>
-          {g}
-        </div>,
-        ...items.map(([k, l, ic]) => (
-          <div key={k} className={"item" + (k === active ? " on" : "")} onClick={() => onPick(k)}>
-            <Icon name={ic} size={20} />
-            {l}
+      <div className="mnav-groups">
+        {groups.map(([g, items]) => (
+          <div className="mgroup" key={g}>
+            <div className="grp">{g}</div>
+            <div className="mitems">
+              {items.map(([k, l, ic]) => (
+                <button
+                  type="button"
+                  key={k}
+                  className={"item" + (k === active ? " on" : "")}
+                  onClick={() => onPick(k)}
+                >
+                  <Icon name={ic} size={17} />
+                  <span>{l}</span>
+                </button>
+              ))}
+            </div>
           </div>
-        )),
-      ])}
+        ))}
+      </div>
       {footer ? <div className="mnav-foot">{footer}</div> : null}
     </nav>
   );

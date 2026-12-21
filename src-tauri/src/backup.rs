@@ -257,6 +257,17 @@ impl Core {
                 }
             }
         }
+        if let Ok(ref v) = result {
+            if !tag.starts_with("before-") {
+                let file = v["file"].as_str().unwrap_or("").to_string();
+                let kind = if tag == "auto" {
+                    "backup_auto"
+                } else {
+                    "backup_created"
+                };
+                self.log_activity(kind, Some(name), &file);
+            }
+        }
         result
     }
 
@@ -571,6 +582,9 @@ impl Core {
         }
         if old_sd.exists() {
             let _ = fs::remove_dir_all(&old_sd);
+        }
+        if res.is_ok() {
+            self.log_activity("backup_restored", Some(name), fname);
         }
         res
     }

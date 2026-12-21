@@ -10,6 +10,7 @@ import { freshPanelState, type PanelState } from "./state";
 import {
   DEFAULT_SERVER_TYPES,
   typeLabel,
+  type ActivityItem,
   type JavaInfo,
   type ServerListEntry,
   type ServerMeta,
@@ -27,6 +28,8 @@ import { Dashboard } from "./Dashboard";
 import { EditorModal } from "./EditorModal";
 import { localizeNotice } from "./notices";
 import { TrashModal } from "./TrashModal";
+import { ActivityCenter } from "./ActivityCenter";
+import { loadMode, saveMode, type UiMode } from "./mode";
 import logoWhite from "./assets/logo-white.png";
 
 export default function App() {
@@ -49,11 +52,11 @@ function Shell() {
   const [types, setTypes] = useState<ServerTypeInfo[]>(DEFAULT_SERVER_TYPES);
   const [servers, setServers] = useState<ServerListEntry[]>([]);
   const [cur, setCur] = useState<string | null>(null);
-  const [dashOpen, setDashOpen] = useState(false);
+  const [dashOpen, setDashOpen] = useState(true);
   const curRef = useRef<string | null>(null);
   const [metaState, setMetaState] = useState<{ name: string; meta: ServerMeta } | null>(null);
   const metaRef = useRef<ServerMeta | null>(null);
-  const [tab, setTab] = useState<TabKey>("content");
+  const [tab, setTab] = useState<TabKey>("overview");
   const [panelGen, setPanelGen] = useState(0);
   const [reloadTick, setReloadTick] = useState(0);
   const [placeholder, setPlaceholder] = useState<string | null>(null);
@@ -66,6 +69,17 @@ function Shell() {
   const [editor, setEditor] = useState<{ server: string; path: string } | null>(null);
   const [closePrompt, setClosePrompt] = useState(false);
   const [notices, setNotices] = useState<string[]>([]);
+  const [activity, setActivity] = useState<ActivityItem[]>([]);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [actSeen, setActSeen] = useState<number>(() => {
+    try {
+      return Number(localStorage.getItem("craftdock.seenActivity") || 0) || 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [mode, setModeState] = useState<UiMode>(loadMode);
+  const simple = mode === "simple";
   const [javaInfo, setJavaInfo] = useState<JavaInfo | null>(null);
   const [appUpdate, setAppUpdate] = useState<{ version: string; date?: string; body?: string } | null>(null);
   const [appVersion, setAppVersion] = useState("");
@@ -99,6 +113,7 @@ function Shell() {
     appSettingsPage !== null ||
     serverSettingsPage !== null ||
     trashOpen ||
+    activityOpen ||
     editor !== null;
 
   const listSigRef = useRef("");
@@ -123,16 +138,26 @@ function Shell() {
 
   const reloadPanel = useCallback(() => setReloadTick((x) => x + 1), []);
 
+  const fetchActivity = useCallback(async () => {
+    try {
+      const r = await api.get<{ items: ActivityItem[] }>("activity");
+      setActivity(r.items || []);
+    } catch {
+      /* background feature: ignore */
+    }
+  }, []);
+
   const fetchNotices = useCallback(async () => {
     try {
       const r = await api.get<{ notices: string[] }>("notices");
       if (r.notices && r.notices.length) {
         setNotices((prev) => [...prev, ...r.notices].slice(-6));
+        fetchActivity();
       }
     } catch {
       /* background feature: ignore */
     }
-  }, []);
+  }, [fetchActivity]);
 
   const loadJavaInfo = useCallback(async () => {
     try {
@@ -159,6 +184,25 @@ function Shell() {
       /* preferences are optional */
     }
   }, [srvSort]);
+
+  useEffect(() => {
+    saveMode(mode);
+  }, [mode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("craftdock.seenActivity", String(actSeen));
+    } catch {
+      /* preferences are optional */
+    }
+  }, [actSeen]);
+
+  // While the notifications/activity panel is open, new entries are marked as seen.
+  useEffect(() => {
+    if (!activityOpen || !activity.length) return;
+    const max = activity.reduce((m, i) => Math.max(m, i.ts), 0);
+    if (max > actSeen) setActSeen(max);
+  }, [activity, activityOpen, actSeen]);
 
   // In-app update notice on startup: checks silently, never downloads anything.
   useEffect(() => {
@@ -238,9 +282,10 @@ function Shell() {
       .catch(() => {});
     refreshList();
     fetchNotices();
+    fetchActivity();
     loadJavaInfo();
     loadAppearance();
-  }, [refreshList, fetchNotices, loadJavaInfo, toast]);
+  }, [refreshList, fetchNotices, fetchActivity, loadJavaInfo, toast]);
 
   // Load the selected server's metadata. Every load bumps panelGen so tabs refetch.
   useEffect(() => {
@@ -272,6 +317,7 @@ function Shell() {
       const list = await refreshList(true);
       if (cancelled) return;
       fetchNotices();
+      fetchActivity();
       const name = curRef.current;
       const m = metaRef.current;
       const s = list.find((x) => x.name === name);
@@ -287,7 +333,7 @@ function Shell() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [refreshList, reloadPanel, fetchNotices]);
+  }, [refreshList, reloadPanel, fetchNotices, fetchActivity]);
 
   // Native close request from the Rust side: only fires when a server is running.
   useEffect(() => {
@@ -306,11 +352,11 @@ function Shell() {
   }, []);
 
   const select = useCallback(
-    (name: string) => {
+    (name: string, initialTab?: TabKey) => {
       const same = curRef.current === name;
       setDashOpen(false);
       S.current = freshPanelState();
-      setTab("content");
+      setTab(initialTab ?? "overview");
       setPlaceholder(null);
       setLoadError(null);
       if (!same) {
@@ -356,9 +402,40 @@ function Shell() {
     setCur(null);
     setMetaState(null);
     setPlaceholder(t("Server moved to the Trash."));
+    setDashOpen(true);
     refreshList(true);
+    fetchActivity();
     return true;
-  }, [ask, toast, refreshList, t]);
+  }, [ask, toast, refreshList, t, fetchActivity]);
+
+  const changeMode = useCallback(
+    (m: UiMode) => {
+      setModeState(m);
+      if (m === "simple" && (tab === "files" || tab === "packs" || tab === "history")) {
+        setTab("overview");
+      }
+    },
+    [tab],
+  );
+
+  const openActivity = () => {
+    setActivityOpen(true);
+    fetchActivity();
+    const max = activity.reduce((m, i) => Math.max(m, i.ts), 0);
+    if (max > actSeen) setActSeen(max);
+  };
+
+  const clearActivity = async () => {
+    try {
+      await api.del("activity");
+      setActivity([]);
+      setActSeen(0);
+      toast(t("History cleared."));
+    } catch (e: any) {
+      toast(e.message, true);
+      throw e;
+    }
+  };
 
   const openServerSettings = (page: string) => setServerSettingsPage(page);
 
@@ -366,11 +443,14 @@ function Shell() {
     setServerSettingsPage(null);
     refreshList(true);
     reloadPanel();
+    fetchActivity();
   };
 
   const closeAppSettings = () => {
     setAppSettingsPage(null);
     loadJavaInfo();
+    reloadPanel();
+    fetchActivity();
   };
 
   const doClose = async () => {
@@ -383,6 +463,7 @@ function Shell() {
   };
 
   const runningCount = servers.filter((s) => s.status !== "stopped").length;
+  const unseen = activity.reduce((n, i) => (i.ts > actSeen ? n + 1 : n), 0);
 
   return (
     <>
@@ -406,16 +487,52 @@ function Shell() {
         <main>
           <aside>
             <div className="card side-card">
-              <h2>{t("Servers")}</h2>
+              <div className="side-head">
+                <h2>{t("Servers")}</h2>
+                <button
+                  className={"icon-btn side-bell" + (unseen > 0 ? " has-new" : "")}
+                  title={t("Notifications and activity")}
+                  onClick={openActivity}
+                >
+                  <Icon name="bell" size={17} />
+                  {unseen > 0 ? <span className="bell-badge">{unseen > 9 ? "9+" : unseen}</span> : null}
+                </button>
+              </div>
+              <div
+                className="mode-switch"
+                role="group"
+                aria-label={t("Interface mode")}
+                title={t("Simple mode hides advanced tabs and options.")}
+              >
+                <button
+                  type="button"
+                  className={simple ? "on" : ""}
+                  title={t("Simple mode: fewer buttons and tabs, friendly for beginners.")}
+                  onClick={() => changeMode("simple")}
+                >
+                  <Icon name="shield" size={14} />
+                  {t("Simple")}
+                </button>
+                <button
+                  type="button"
+                  className={!simple ? "on" : ""}
+                  title={t("Advanced mode: show every tab and technical option.")}
+                  onClick={() => changeMode("advanced")}
+                >
+                  <Icon name="sliders" size={14} />
+                  {t("Advanced")}
+                </button>
+              </div>
               <button
                 className={"dashbtn" + (dashOpen ? " on" : "")}
                 onClick={() => {
                   setDashOpen(true);
                   refreshList(true);
+                  fetchActivity();
                 }}
               >
-                <Icon name="box" size={16} />
-                {t("Dashboard")}
+                <Icon name="home" size={16} />
+                {t("Server hub")}
               </button>
               <div className="srv-tools">
                 <input
@@ -508,12 +625,16 @@ function Shell() {
             </div>
           </aside>
           <section className={"card panel" + (cur && meta && tab === "logs" && !dashOpen ? " console-panel" : "")}>
-            {dashOpen ? (
+            {dashOpen && servers.length > 0 ? (
               <Dashboard
-                onOpenServer={(name) => {
+                onOpenServer={(name, initialTab) => {
                   setDashOpen(false);
-                  select(name);
+                  select(name, initialTab);
                 }}
+                onOpenActivity={openActivity}
+                onNewServer={() => setNewOpen(true)}
+                onImportServer={() => setImportOpen(true)}
+                activity={activity}
               />
             ) : !cur && servers.length === 0 && !placeholder ? (
               <div className="onboard">
@@ -628,10 +749,13 @@ function Shell() {
                 tab={tab}
                 panelGen={panelGen}
                 S={S}
+                simple={simple}
+                javaReady={!!javaInfo?.effective_path}
                 onSelectTab={selectTab}
                 onReload={reloadPanel}
                 refreshList={refreshList}
                 onOpenSettings={openServerSettings}
+                onOpenAppSettings={(page) => setAppSettingsPage(page)}
                 onDeleteServer={deleteServer}
                 onEdit={(server, path) => setEditor({ server, path })}
                 onOpenServer={select}
@@ -674,6 +798,21 @@ function Shell() {
         />
       )}
 
+      {activityOpen && (
+        <ActivityCenter
+          items={activity}
+          onClose={() => {
+            setActivityOpen(false);
+            fetchActivity();
+          }}
+          onOpenServer={(name) => {
+            setActivityOpen(false);
+            select(name);
+          }}
+          onClear={clearActivity}
+        />
+      )}
+
       {trashOpen && (
         <TrashModal
           onClose={() => setTrashOpen(false)}
@@ -689,6 +828,8 @@ function Shell() {
           key="app-settings"
           initialPage={appSettingsPage}
           onClose={closeAppSettings}
+          mode={mode}
+          onModeChange={changeMode}
         />
       )}
 
